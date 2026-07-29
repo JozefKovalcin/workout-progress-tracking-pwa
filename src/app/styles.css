@@ -276,6 +276,23 @@ small { color: var(--muted); }
 .recommendation-body { padding-top: 16px; border-top: 1px solid var(--line); margin-top: 14px; }
 .recommendation-body p:last-child { margin-bottom: 0; }
 .recommendation-body ul { padding-left: 20px; color: var(--muted); }
+.evaluation-period { color: var(--muted); font-size: .84rem; }
+.evaluation-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.evaluation-metrics div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.evaluation-metrics span { color: var(--muted); font-size: .72rem; font-weight: 750; }
+.evaluation-metrics strong { overflow-wrap: anywhere; font-size: .84rem; }
 .recommendation-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .recommendation-grid div { display: grid; gap: 5px; padding: 12px; border-radius: 14px; background: var(--surface-2); }
 .button-row { display: flex; gap: 10px; }
@@ -284,6 +301,20 @@ small { color: var(--muted); }
 .history-list button.active { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
 .history-list button span:last-child { color: var(--muted); font-size: .8rem; }
 .exercise-list { display: grid; gap: 12px; }
+.exercise-groups { display: grid; gap: 18px; }
+.exercise-group { display: grid; gap: 10px; }
+.exercise-group-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px;
+}
+.exercise-group-heading h2 { margin: 0; font-size: 1.05rem; }
+.exercise-group-heading span { color: var(--muted); font-size: .76rem; font-weight: 800; }
+.exercise-finder { display: grid; gap: 8px; }
+.exercise-finder label { font-weight: 800; }
+.exercise-finder small { color: var(--muted); line-height: 1.4; }
 .exercise-card { padding: 18px; }
 .training-date-panel {
   display: grid;
@@ -389,24 +420,43 @@ small { color: var(--muted); }
 .line-chart circle { fill: var(--surface); stroke: var(--accent); stroke-width: 3; vector-effect: non-scaling-stroke; }
 .chart-dates { display: flex; justify-content: space-between; color: var(--muted); font-size: .7rem; }
 .chart-empty { display: grid; place-items: center; height: 190px; color: var(--muted); font-size: .8rem; }
-.chart-point-buttons { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
-.chart-point-buttons button {
-  position: relative;
-  width: 44px;
-  min-width: 44px;
-  min-height: 44px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
+.chart-point-buttons {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  padding-bottom: 4px;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: thin;
 }
-.chart-point-buttons button::after {
-  content: "";
-  position: absolute;
-  inset: 16px;
+.chart-point-buttons button {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: 8px auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 96px;
+  min-height: 44px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: .72rem;
+  font-weight: 800;
+}
+.chart-point-buttons button span {
+  width: 8px;
+  height: 8px;
   border-radius: 999px;
   background: var(--line);
 }
-.chart-point-buttons button.active::after { background: var(--accent); }
+.chart-point-buttons button.active {
+  border-color: var(--accent);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.chart-point-buttons button.active span { background: var(--accent); }
 .chart-legend, .selected-point { margin: 8px 0 0; color: var(--text); font-size: .84rem; font-weight: 650; }
 .chart-legend { display: flex; align-items: center; gap: 7px; }
 .chart-legend span { width: 22px; border-top: 2px dashed color-mix(in srgb, var(--text) 45%, transparent); }
@@ -475,6 +525,7 @@ small { color: var(--muted); }
   .progress-controls { align-items: stretch; flex-direction: column; }
   .progress-controls label { width: 100%; }
   .missing-grid, .settings-summary { grid-template-columns: 1fr; }
+  .evaluation-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .previous-row { align-items: flex-start; flex-direction: column; }
   .settings-row { grid-template-columns: 1fr 1fr; }
   .settings-row input:nth-child(-n+2) { grid-column: 1 / -1; }

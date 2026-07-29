@@ -101,6 +101,20 @@ describe("app insights", () => {
     expect(result.missing.trainingQuality).toEqual([]);
   });
 
+  it("moves completeness dates to the next block after an informational result", () => {
+    const result = buildBlockCompleteness(snapshot([]), "2026-07-03");
+
+    expect(result).toMatchObject({
+      blockStart: "2026-07-03",
+      blockEnd: "2026-07-16",
+      day: 1
+    });
+    expect(result.missing.weight).toEqual(["2026-07-03"]);
+    expect(result.missing.waist).toEqual(["2026-07-03"]);
+    expect(result.missing.calories).toEqual(["2026-07-03"]);
+    expect(result.missing.trainingQuality).toEqual(["2026-07-03"]);
+  });
+
   it("builds a seven-day moving average over available points", () => {
     const series = buildMovingAverageSeries([
       { date: "2026-06-19", value: 80 },

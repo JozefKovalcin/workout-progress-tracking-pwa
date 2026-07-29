@@ -581,6 +581,100 @@ describe("App demo mode", () => {
     expect(screen.queryByText("Chest-supported row")).not.toBeInTheDocument();
   });
 
+  it("groups planned exercises by muscle and sorts each group alphabetically", async () => {
+    demoMock.source = makeDataSource(makeSnapshot({
+      exercises: [
+        {
+          id: "machine",
+          name: "Machine press",
+          muscleGroup: "Hrudník",
+          repMin: 8,
+          repMax: 12,
+          isMain: true
+        },
+        {
+          id: "row",
+          name: "Chest-supported row",
+          muscleGroup: "Chrbát",
+          repMin: 8,
+          repMax: 12,
+          isMain: true
+        },
+        {
+          id: "incline",
+          name: "Incline press",
+          muscleGroup: "Hrudník",
+          repMin: 6,
+          repMax: 10,
+          isMain: true
+        }
+      ],
+      trainingDays: [{
+        weekday: 5,
+        label: "Full body",
+        enabled: true,
+        exerciseIds: ["machine", "incline", "row"]
+      }]
+    }));
+    render(<App initialMode="demo" now={new Date(2026, 5, 19)} />);
+
+    fireEvent.click((await screen.findAllByRole("button", { name: "Tréning" }))[0]);
+
+    const groups = document.querySelector(".exercise-groups");
+    expect(groups).toBeInTheDocument();
+    expect(
+      within(groups as HTMLElement)
+        .getAllByRole("heading")
+        .map((heading) => heading.textContent)
+    ).toEqual([
+      "Hrudník",
+      "Incline press",
+      "Machine press",
+      "Chrbát",
+      "Chest-supported row"
+    ]);
+  });
+
+  it("finds an unplanned exercise by name or muscle group", async () => {
+    demoMock.source = makeDataSource(makeSnapshot({
+      exercises: [
+        {
+          id: "bench",
+          name: "Bench press",
+          muscleGroup: "Hrudník",
+          repMin: 6,
+          repMax: 10,
+          isMain: true
+        },
+        {
+          id: "row",
+          name: "Chest-supported row",
+          muscleGroup: "Chrbát",
+          repMin: 8,
+          repMax: 12,
+          isMain: true
+        }
+      ],
+      trainingDays: [{
+        weekday: 5,
+        label: "Push",
+        enabled: true,
+        exerciseIds: ["bench"]
+      }]
+    }));
+    render(<App initialMode="demo" now={new Date(2026, 5, 19)} />);
+
+    fireEvent.click((await screen.findAllByRole("button", { name: "Tréning" }))[0]);
+    expect(screen.queryByText("Chest-supported row")).not.toBeInTheDocument();
+
+    fireEvent.change(await screen.findByLabelText("Rýchlo nájsť cvik"), {
+      target: { value: "chrbát" }
+    });
+
+    expect(await screen.findByText("Chest-supported row")).toBeVisible();
+    expect(screen.queryByText("Bench press")).not.toBeInTheDocument();
+  });
+
   it("assigns exercise categories to a training day in settings", async () => {
     const data = makeDataSource(makeSnapshot({
       exercises: [
@@ -828,6 +922,41 @@ describe("App demo mode", () => {
     expect(screen.getAllByText("14/06/2026").length).toBeGreaterThan(0);
   });
 
+  it("labels every recorded chart date and drops a selection outside the range", async () => {
+    demoMock.source = makeDataSource(makeSnapshot({
+      dailyEntries: [
+        { date: "2026-06-01", weightKg: 78, updatedAtMs: 1 },
+        { date: "2026-06-14", weightKg: 79, updatedAtMs: 2 },
+        { date: "2026-06-20", weightKg: 81, updatedAtMs: 3 }
+      ]
+    }));
+    render(<App initialMode="demo" now={new Date(2026, 5, 20)} />);
+
+    fireEvent.click((await screen.findAllByRole("button", { name: "Progress" }))[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "30 dní" }));
+
+    const oldPoint = screen.getByRole("button", {
+      name: "Hmotnosť bod 01/06/2026"
+    });
+    expect(oldPoint).toHaveTextContent("01/06/2026");
+    fireEvent.click(oldPoint);
+
+    const weightCard = screen
+      .getByRole("img", { name: "Graf hmotnosti" })
+      .closest(".chart-card");
+    expect(weightCard).toBeInTheDocument();
+    expect(within(weightCard as HTMLElement).getByText(/Vybraný bod/))
+      .toHaveTextContent("01/06/2026");
+
+    fireEvent.click(screen.getByRole("button", { name: "7 dní" }));
+
+    expect(within(weightCard as HTMLElement).getByText(/Vybraný bod/))
+      .toHaveTextContent("20/06/2026");
+    expect(
+      within(weightCard as HTMLElement).queryByText("01/06/2026")
+    ).not.toBeInTheDocument();
+  });
+
   it("shows app validation instead of silently blocking a decimal score", async () => {
     render(<App initialMode="demo" now={new Date(2026, 5, 19)} />);
 
@@ -918,6 +1047,24 @@ describe("App demo mode", () => {
     render(<App initialMode="demo" now={new Date(2026, 6, 3)} />);
 
     expect(await screen.findByRole("button", { name: "Prijať" })).toBeVisible();
+  });
+
+  it("keeps the latest insufficient evaluation visible during the next block", async () => {
+    demoMock.source = makeDataSource(pendingSnapshot({ topSets: [] }));
+    render(<App initialMode="demo" now={new Date(2026, 6, 3)} />);
+
+    expect(await screen.findByText("Zatiaľ nemeníme ciele.")).toBeVisible();
+    expect(
+      screen.getByText(
+        "Na zvýšenie kalórií je potrebný aspoň jeden porovnateľný hlavný cvik."
+      )
+    ).toBeVisible();
+    expect(screen.getByText(/Vyhodnotený blok:/))
+      .toHaveTextContent("19/06/2026 – 02/07/2026");
+    expect(screen.getByLabelText("Použité dáta odporúčania"))
+      .toHaveTextContent("Váha14/14Kalórie14/14Pás14/14Výkonbez porovnania");
+    expect(screen.queryByRole("button", { name: "Prijať" }))
+      .not.toBeInTheDocument();
   });
 
   it("makes an accepted target effective tomorrow from a delayed acceptance date", async () => {

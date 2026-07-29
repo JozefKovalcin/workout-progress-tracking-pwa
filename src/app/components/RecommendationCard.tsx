@@ -1,10 +1,11 @@
 import { addDays } from "date-fns";
 import { useRef, useState } from "react";
-import { buildEvaluationMetrics } from "../../domain/analytics";
-import { fromLocalDate, toLocalDate } from "../../domain/date";
-import { calculateMacros, resolveDayType } from "../../domain/macros";
-import { summarizePerformance } from "../../domain/performance";
-import { evaluateRecommendation } from "../../domain/recommendations";
+import {
+  formatDisplayDate,
+  fromLocalDate,
+  toLocalDate
+} from "../../domain/date";
+import { calculateMacros } from "../../domain/macros";
 import type { LocalDate, MacroTargets, TargetPeriod } from "../../domain/types";
 import type {
   StoredRecommendation,
@@ -12,11 +13,10 @@ import type {
   TrackerSnapshot
 } from "../../data/trackerData";
 import {
-  advanceInformationalBlocks,
-  anchorBlockEntries,
-  deriveBlock
+  deriveBlock,
+  resolveRecommendationFlow
 } from "../recommendationFlow";
-import { reasonLabels, targetsForDate } from "../helpers";
+import { reasonLabels } from "../helpers";
 
 interface RecommendationCardProps {
   snapshot: TrackerSnapshot;
@@ -44,54 +44,36 @@ export function RecommendationCard({
     snapshot.recommendations,
     today
   );
-  const evaluateBlock = (blockStart: LocalDate, blockEnd: LocalDate) => {
-    const performance = summarizePerformance(snapshot.topSets, blockEnd);
-    const blockEntries = anchorBlockEntries(
-      snapshot.dailyEntries,
-      blockStart,
-      blockEnd
-    );
-    const metrics = buildEvaluationMetrics(
-      blockEntries,
-      (date) =>
-        targetsForDate(
-          snapshot.targets,
-          date,
-          resolveDayType(
-            date,
-            snapshot.trainingDays,
-            blockEntries.find((row) => row.date === date)?.dayTypeOverride
-          )
-        ),
-      performance
-    );
-    const stored = snapshot.recommendations.find((item) => item.id === blockEnd);
-    return {
-      metrics,
-      result: stored ?? evaluateRecommendation(metrics)
-    };
-  };
-  const { blockStart, blockEnd, day, actionable } =
-    advanceInformationalBlocks(
-      markerBlock.blockStart,
-      profile.evaluationDays,
-      today,
-      (start, end) => evaluateBlock(start, end).result.status
-    );
-  const evaluation = actionable ? evaluateBlock(blockStart, blockEnd) : null;
+  const {
+    block: { day },
+    evaluation
+  } = resolveRecommendationFlow(
+    snapshot,
+    markerBlock.blockStart,
+    profile.evaluationDays,
+    today
+  );
   const metrics = evaluation?.metrics;
   const result = evaluation?.result ?? null;
+  const evaluatedBlockStart = evaluation?.blockStart;
+  const evaluatedBlockEnd = evaluation?.blockEnd;
 
   const decide = async (accepted: boolean) => {
-    if (!result || !metrics || decidingRef.current) return;
+    if (
+      !result ||
+      !metrics ||
+      !evaluatedBlockStart ||
+      !evaluatedBlockEnd ||
+      decidingRef.current
+    ) return;
     decidingRef.current = true;
     setDeciding(true);
     setDecisionError("");
     const recommendation: StoredRecommendation = {
       ...result,
-      id: blockEnd,
-      windowStart: blockStart,
-      windowEnd: blockEnd,
+      id: evaluatedBlockEnd,
+      windowStart: evaluatedBlockStart,
+      windowEnd: evaluatedBlockEnd,
       metrics,
       status: accepted ? "accepted" : "rejected",
       decidedAtMs: fromLocalDate(today).valueOf()
@@ -131,8 +113,21 @@ export function RecommendationCard({
       {open && (
         <div className="recommendation-body">
           {!result && <p><strong>Najprv dokonči 14-dňový blok.</strong> Dovtedy sa kalórie nemenia.</p>}
+          {result && evaluatedBlockStart && evaluatedBlockEnd && (
+            <p className="evaluation-period">
+              Vyhodnotený blok: <strong>{formatDisplayDate(evaluatedBlockStart)} – {formatDisplayDate(evaluatedBlockEnd)}</strong>
+            </p>
+          )}
+          {metrics && (
+            <div className="evaluation-metrics" aria-label="Použité dáta odporúčania">
+              <div><span>Váha</span><strong>{metrics.validWeightsWeek1 + metrics.validWeightsWeek2}/14</strong></div>
+              <div><span>Kalórie</span><strong>{metrics.calorieDays}/14</strong></div>
+              <div><span>Pás</span><strong>{metrics.waistDays}/14</strong></div>
+              <div><span>Výkon</span><strong>{metrics.performancePercent === null ? "bez porovnania" : `${metrics.performancePercent.toFixed(1)} %`}</strong></div>
+            </div>
+          )}
           {result?.status === "insufficient" && (
-            <><p><strong>Dáta zatiaľ nestačia.</strong> Chýbajúce alebo slabé dáta nikdy nevytvoria kalorickú akciu.</p>
+            <><p><strong>Zatiaľ nemeníme ciele.</strong> Výsledok bloku je vypočítaný, ale bezpečnostné podmienky pre úpravu kalórií nie sú splnené.</p>
               <ul>{result.missingData.map((item) => <li key={item}>{item}</li>)}</ul></>
           )}
           {result?.status === "hold" && <p><strong>Bez zmeny.</strong> Pokračuj ďalší blok a zbieraj konzistentné dáta.</p>}
@@ -154,4 +149,3 @@ export function RecommendationCard({
     </section>
   );
 }
-

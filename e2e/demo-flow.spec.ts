@@ -57,6 +57,9 @@ test("demo flow saves daily data, training, progress, and export", async ({ page
     await switchToTraining.click();
   }
 
+  await page.getByRole("searchbox", { name: "Rýchlo nájsť cvik" }).fill("Lat pulldown");
+  await expect(page.getByRole("heading", { name: "Lat pulldown" })).toBeVisible();
+
   const exerciseCard = page.locator(".exercise-card").first();
   const fillExerciseNumber = async (name: string, value: string) => {
     await exerciseCard.getByRole("spinbutton", { name }).fill(value);
@@ -74,6 +77,9 @@ test("demo flow saves daily data, training, progress, and export", async ({ page
 
   await page.getByRole("button", { name: "Progress" }).first().click();
   await expect(page.getByText("Trend hmotnosti")).toBeVisible();
+  await expect(
+    page.locator(".chart-card").filter({ hasText: "Hmotnosť" }).getByText("19/06/2026")
+  ).toBeVisible();
   await expect(page.getByText("Aspoň 2 merania zobrazia trend.").first()).toBeVisible();
 
   await page.getByRole("button", { name: "Nastavenia" }).first().click();
@@ -100,4 +106,93 @@ test("training form keeps working-set inputs readable in wide two-column layout"
 
   const firstSetControls = workingSet.locator(".number-stepper-control");
   await expect(firstSetControls).toHaveCount(3);
+});
+
+test("mobile training finder stays readable and inside the viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await freezeDate(page, "2026-06-19");
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Lokálny demo režim" }).click();
+  await page.getByRole("button", { name: "Tréning" }).first().click();
+
+  const finder = page.getByRole("searchbox", { name: "Rýchlo nájsť cvik" });
+  await expect(finder).toBeVisible();
+  await finder.fill("chrbát");
+  await expect(page.getByRole("heading", { name: "Chrbát" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Chest-supported row" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Lat pulldown" })).toBeVisible();
+
+  const finderBox = await finder.boundingBox();
+  expect(finderBox?.height).toBeGreaterThanOrEqual(44);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth)
+  ).toBeLessThanOrEqual(390);
+});
+
+test("completed informational recommendation remains visible in the next block", async ({ page }) => {
+  await freezeDate(page, "2026-07-03");
+  const dailyEntries = Array.from({ length: 14 }, (_, index) => {
+    const date = new Date(Date.UTC(2026, 5, 19 + index))
+      .toISOString()
+      .slice(0, 10);
+    return {
+      date,
+      dayTypeOverride: "rest",
+      weightKg: 81.4,
+      waistCm: 82,
+      calories: 2700,
+      sleepScore: 8,
+      readinessScore: 8,
+      updatedAtMs: index + 1
+    };
+  });
+
+  await page.goto("/");
+  await page.evaluate((entries) => {
+    localStorage.setItem("lean-bulk-tracker-demo-v1", JSON.stringify({
+      profile: {
+        startDate: "2026-06-19",
+        startingWeightKg: 81.4,
+        trainingCalories: 2900,
+        restCalories: 2700,
+        proteinGrams: 180,
+        fatGrams: 50,
+        evaluationDays: 14,
+        targetGainMinPct: 0.2,
+        targetGainMaxPct: 0.35
+      },
+      dailyEntries: entries,
+      exercises: [],
+      trainingDays: [],
+      topSets: [],
+      targets: [{
+        id: "2026-06-19",
+        effectiveDate: "2026-06-19",
+        training: {
+          calories: 2900,
+          proteinGrams: 180,
+          carbsGrams: 335,
+          fatGrams: 50
+        },
+        rest: {
+          calories: 2700,
+          proteinGrams: 180,
+          carbsGrams: 285,
+          fatGrams: 50
+        },
+        reason: "Initial",
+        createdAtMs: 1
+      }],
+      recommendations: []
+    }));
+  }, dailyEntries);
+  await page.reload();
+  await page.getByRole("button", { name: "Lokálny demo režim" }).click();
+
+  await expect(page.getByText("Zatiaľ nemeníme ciele.")).toBeVisible();
+  await expect(page.getByText(/19\/06\/2026 – 02\/07\/2026/)).toBeVisible();
+  await expect(page.getByLabel("Použité dáta odporúčania")).toContainText("Váha14/14");
+  await expect(page.locator(".completeness-card")).toContainText("03/07/2026");
+  await expect(page.getByRole("button", { name: "Prijať" })).toHaveCount(0);
 });

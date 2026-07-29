@@ -1,5 +1,9 @@
 import { addDays, differenceInCalendarDays } from "date-fns";
+import { buildEvaluationMetrics } from "../domain/analytics";
 import { fromLocalDate, toLocalDate } from "../domain/date";
+import { resolveDayType } from "../domain/macros";
+import { summarizePerformance } from "../domain/performance";
+import { evaluateRecommendation } from "../domain/recommendations";
 import type {
   DailyEntry,
   LocalDate,
@@ -7,7 +11,11 @@ import type {
   TargetPeriod,
   TrackerProfile
 } from "../domain/types";
-import type { StoredRecommendation } from "../data/trackerData";
+import type {
+  StoredRecommendation,
+  TrackerSnapshot
+} from "../data/trackerData";
+import { targetsForDate } from "./helpers";
 
 export interface RecommendationBlock {
   blockStart: LocalDate;
@@ -101,4 +109,87 @@ export function anchorBlockEntries(
       updatedAtMs: earliestUpdatedAt - 1
     }
   ];
+}
+
+export function evaluateSnapshotRecommendationBlock(
+  snapshot: TrackerSnapshot,
+  blockStart: LocalDate,
+  blockEnd: LocalDate
+) {
+  const performance = summarizePerformance(snapshot.topSets, blockEnd);
+  const blockEntries = anchorBlockEntries(
+    snapshot.dailyEntries,
+    blockStart,
+    blockEnd
+  );
+  const metrics = buildEvaluationMetrics(
+    blockEntries,
+    (date) =>
+      targetsForDate(
+        snapshot.targets,
+        date,
+        resolveDayType(
+          date,
+          snapshot.trainingDays,
+          blockEntries.find((row) => row.date === date)?.dayTypeOverride
+        )
+      ),
+    performance
+  );
+  const stored = snapshot.recommendations.find((item) => item.id === blockEnd);
+
+  return {
+    metrics,
+    result: stored ?? evaluateRecommendation(metrics)
+  };
+}
+
+export function resolveRecommendationFlow(
+  snapshot: TrackerSnapshot,
+  markerBlockStart: LocalDate,
+  evaluationDays: number,
+  today: LocalDate
+) {
+  let latestInformationalEvaluation:
+    | (ReturnType<typeof evaluateSnapshotRecommendationBlock> & {
+        blockStart: LocalDate;
+        blockEnd: LocalDate;
+      })
+    | null = null;
+  const block = advanceInformationalBlocks(
+    markerBlockStart,
+    evaluationDays,
+    today,
+    (blockStart, blockEnd) => {
+      const evaluation = evaluateSnapshotRecommendationBlock(
+        snapshot,
+        blockStart,
+        blockEnd
+      );
+      if (
+        evaluation.result.status === "hold" ||
+        evaluation.result.status === "insufficient"
+      ) {
+        latestInformationalEvaluation = {
+          ...evaluation,
+          blockStart,
+          blockEnd
+        };
+      }
+      return evaluation.result.status;
+    }
+  );
+  const evaluation = block.actionable
+    ? {
+        ...evaluateSnapshotRecommendationBlock(
+          snapshot,
+          block.blockStart,
+          block.blockEnd
+        ),
+        blockStart: block.blockStart,
+        blockEnd: block.blockEnd
+      }
+    : latestInformationalEvaluation;
+
+  return { block, evaluation };
 }

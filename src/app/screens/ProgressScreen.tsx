@@ -20,6 +20,7 @@ import {
 import type { LocalDate } from "../../domain/types";
 import type { TrackerSnapshot } from "../../data/trackerData";
 import { LineChart } from "../components/LineChart";
+import { sortExercisesByGroupAndName } from "../exercises";
 import { average, fmt, targetForEntry } from "../helpers";
 import {
   buildMovingAverageSeries,
@@ -56,7 +57,9 @@ function weeklyWeightChangePct(points: ProgressPoint[]) {
 
 export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
   const [range, setRange] = useState<ProgressRange>(7);
-  const mainExercises = snapshot.exercises.filter((exercise) => exercise.isMain && !exercise.archivedAtMs);
+  const mainExercises = sortExercisesByGroupAndName(
+    snapshot.exercises.filter((exercise) => exercise.isMain && !exercise.archivedAtMs)
+  );
   const [exerciseId, setExerciseId] = useState(mainExercises[0]?.id ?? "");
   const selectedExercise = mainExercises.find((exercise) => exercise.id === exerciseId) ?? mainExercises[0];
   const weight = buildDailySeries(snapshot.dailyEntries, "weightKg", today, range);

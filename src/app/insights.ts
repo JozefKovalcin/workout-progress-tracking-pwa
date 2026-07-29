@@ -5,7 +5,10 @@ import { workoutE1Rm } from "../domain/performance";
 import type { LocalDate, TopSet } from "../domain/types";
 import type { ProgressPoint } from "../domain/progress";
 import type { TrackerSnapshot } from "../data/trackerData";
-import { deriveBlock } from "./recommendationFlow";
+import {
+  deriveBlock,
+  resolveRecommendationFlow
+} from "./recommendationFlow";
 
 export interface BlockCompleteness {
   blockStart: LocalDate;
@@ -66,7 +69,18 @@ export function buildBlockCompleteness(
     };
   }
 
-  const block = deriveBlock(profile, snapshot.targets, snapshot.recommendations, today);
+  const markerBlock = deriveBlock(
+    profile,
+    snapshot.targets,
+    snapshot.recommendations,
+    today
+  );
+  const { block } = resolveRecommendationFlow(
+    snapshot,
+    markerBlock.blockStart,
+    profile.evaluationDays,
+    today
+  );
   const visibleEnd = today < block.blockEnd ? today : block.blockEnd;
   const entriesByDate = new Map(
     snapshot.dailyEntries

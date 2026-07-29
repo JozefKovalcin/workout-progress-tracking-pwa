@@ -3,6 +3,7 @@ import { formatDisplayDate, toLocalDate } from "../../domain/date";
 import type { Exercise, TrainingDayPlan } from "../../domain/types";
 import type { TrackerDataSource, TrackerSnapshot } from "../../data/trackerData";
 import type { Mode } from "../appTypes";
+import { sortExercisesByGroupAndName } from "../exercises";
 
 const CATEGORY_DATALIST_ID = "exercise-category-options";
 
@@ -56,7 +57,9 @@ export function SettingsScreen({
 }: SettingsScreenProps) {
   const [newName, setNewName] = useState("");
   const [importMessage, setImportMessage] = useState("");
-  const activeExercises = snapshot.exercises.filter((item) => !item.archivedAtMs);
+  const activeExercises = sortExercisesByGroupAndName(
+    snapshot.exercises.filter((item) => !item.archivedAtMs)
+  );
   const exerciseCategories = Array.from(
     new Set(
       activeExercises

@@ -26,13 +26,18 @@ export function LineChart({
   xAxisLabel = "Dátum",
   yAxisLabel = "Hodnota"
 }: LineChartProps) {
-  const [selected, setSelected] = useState<ProgressPoint | null>(null);
+  const [selectedDate, setSelectedDate] = useState<ProgressPoint["date"] | null>(null);
   const latest = points.at(-1);
   if (points.length < 2) {
     return (
       <section className="panel chart-card">
         <small>{title}</small>
         <h2>{latest ? `${latest.value.toFixed(1)}${unit}` : "—"}</h2>
+        {latest && (
+          <p className="selected-point">
+            Záznam: <strong>{formatDisplayDate(latest.date)}</strong>
+          </p>
+        )}
         <div className="chart-empty">Aspoň 2 merania zobrazia trend.</div>
       </section>
     );
@@ -64,7 +69,8 @@ export function LineChart({
   const path = pathFor(coordinates);
   const secondaryPath = secondaryCoordinates.length >= 2 ? pathFor(secondaryCoordinates) : null;
   const delta = latest!.value - points[0].value;
-  const selectedPoint = selected ?? latest!;
+  const selectedPoint =
+    points.find((point) => point.date === selectedDate) ?? latest!;
 
   return (
     <section className="panel chart-card">
@@ -92,8 +98,11 @@ export function LineChart({
             type="button"
             className={selectedPoint.date === point.date ? "active" : ""}
             aria-label={`${title} bod ${formatDisplayDate(point.date)}`}
-            onClick={() => setSelected(point)}
-          />
+            onClick={() => setSelectedDate(point.date)}
+          >
+            <span aria-hidden="true" />
+            <time dateTime={point.date}>{formatDisplayDate(point.date)}</time>
+          </button>
         ))}
       </div>
       {secondaryLabel && <p className="chart-legend"><span />{secondaryLabel}</p>}

@@ -12,6 +12,10 @@ import type {
 } from "../../domain/types";
 import type { TrackerDataSource, TrackerSnapshot } from "../../data/trackerData";
 import { TopSetForm } from "../components/TopSetForm";
+import {
+  exerciseMatchesSearch,
+  sortExercisesByGroupAndName
+} from "../exercises";
 import { SyncBadge } from "../ui/SyncBadge";
 
 interface TrainingScreenProps {
@@ -53,7 +57,25 @@ function exercisesForPlan(plan: TrainingDayPlan | undefined, exercises: Exercise
     }
   }
 
-  return selected;
+  return sortExercisesByGroupAndName(selected);
+}
+
+function groupExercises(exercises: Exercise[]) {
+  const groups = new Map<string, Exercise[]>();
+
+  for (const exercise of exercises) {
+    const group = groups.get(exercise.muscleGroup) ?? [];
+    group.push(exercise);
+    groups.set(exercise.muscleGroup, group);
+  }
+
+  return [...groups.entries()];
+}
+
+function exerciseCountLabel(count: number) {
+  if (count === 1) return "1 cvik";
+  if (count >= 2 && count <= 4) return `${count} cviky`;
+  return `${count} cvikov`;
 }
 
 export function TrainingScreen({
@@ -66,10 +88,21 @@ export function TrainingScreen({
   onSwitchDayToTraining
 }: TrainingScreenProps) {
   const [dateError, setDateError] = useState("");
+  const [exerciseSearch, setExerciseSearch] = useState("");
   const plan = snapshot.trainingDays.find((item) => item.weekday === weekdayIso(selectedDate));
   const entry = snapshot.dailyEntries.find((item) => item.date === selectedDate);
   const type = resolveDayType(selectedDate, snapshot.trainingDays, entry?.dayTypeOverride);
-  const exercises = exercisesForPlan(plan, snapshot.exercises);
+  const plannedExercises = exercisesForPlan(plan, snapshot.exercises);
+  const activeExercises = sortExercisesByGroupAndName(
+    snapshot.exercises.filter(activeMainExercise)
+  );
+  const hasSearch = exerciseSearch.trim().length > 0;
+  const visibleExercises = hasSearch
+    ? activeExercises.filter((exercise) =>
+        exerciseMatchesSearch(exercise, exerciseSearch)
+      )
+    : plannedExercises;
+  const exerciseGroups = groupExercises(visibleExercises);
   const categoryNames = plan?.categoryNames ?? [];
   const updateDate = (event: ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value;
@@ -106,10 +139,53 @@ export function TrainingScreen({
       {type === "rest" ? (
         <section className="panel empty-state"><h2>Tento deň je podľa plánu voľno.</h2><p>Regenerácia je súčasť progresu. Ak si v tento deň trénoval, prepni typ dňa.</p><button className="primary" onClick={() => onSwitchDayToTraining(selectedDate)}>Prepnúť deň na tréning</button></section>
       ) : (
-        <div className="exercise-list">
-          {exercises.length === 0 && <section className="panel"><p>Pre tento deň nie sú priradené hlavné cviky ani kategórie.</p></section>}
-          {exercises.map((exercise) => <TopSetForm key={`${selectedDate}-${exercise.id}`} exercise={exercise} date={selectedDate} sets={snapshot.topSets} save={(value) => data.saveTopSet(uid, value)} />)}
-        </div>
+        <>
+          <section className="panel exercise-finder">
+            <label htmlFor="exercise-search">Rýchlo nájsť cvik</label>
+            <input
+              id="exercise-search"
+              type="search"
+              placeholder="Názov cviku alebo partia"
+              value={exerciseSearch}
+              onChange={(event) => setExerciseSearch(event.target.value)}
+            />
+            <small>
+              {hasSearch
+                ? `Výsledky zo všetkých aktívnych hlavných cvikov: ${visibleExercises.length}`
+                : "Plánované cviky sú zoradené podľa partie a potom abecedne."}
+            </small>
+          </section>
+          <div className="exercise-groups">
+            {visibleExercises.length === 0 && (
+              <section className="panel">
+                <p>
+                  {hasSearch
+                    ? "Žiadny aktívny cvik nezodpovedá vyhľadávaniu."
+                    : "Pre tento deň nie sú priradené hlavné cviky ani kategórie."}
+                </p>
+              </section>
+            )}
+            {exerciseGroups.map(([muscleGroup, exercises]) => (
+              <section className="exercise-group" key={muscleGroup}>
+                <div className="exercise-group-heading">
+                  <h2>{muscleGroup}</h2>
+                  <span>{exerciseCountLabel(exercises.length)}</span>
+                </div>
+                <div className="exercise-list">
+                  {exercises.map((exercise) => (
+                    <TopSetForm
+                      key={`${selectedDate}-${exercise.id}`}
+                      exercise={exercise}
+                      date={selectedDate}
+                      sets={snapshot.topSets}
+                      save={(value) => data.saveTopSet(uid, value)}
+                    />
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        </>
       )}
     </div>
   );
