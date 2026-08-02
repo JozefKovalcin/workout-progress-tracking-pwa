@@ -2,7 +2,7 @@
 
 ## Project Status
 
-Lean Bulk Tracker is a portfolio project and personal tracking PWA. It is not a medical, nutrition, or production health platform.
+Lean Bulk Tracker is a personal tracking PWA. It is not a medical, nutrition, or production health platform.
 
 ## Supported Versions
 
