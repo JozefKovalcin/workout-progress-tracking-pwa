@@ -37,7 +37,15 @@ export const reasonLabels: Record<string, string> = {
   STABLE_WEIGHT: "Hmotnosť je stabilná",
   STABLE_WAIST: "Pás je stabilný",
   PERFORMANCE_OK: "Výkon je stabilný",
-  MONITOR_NEXT_BLOCK: "Pokračuj bez zmeny"
+  KEEP_MONITORING: "Pokračuj bez zmeny",
+  MONITOR_NEXT_BLOCK: "Pokračuj bez zmeny",
+  BELOW_TARGET_GAIN: "Prírastok hmotnosti je pod cieľovým pásmom",
+  ON_TARGET: "Prírastok je v cieľovom pásme",
+  MONITOR_UPPER_RANGE: "Prírastok je nad cieľom, zatiaľ bez nutnosti zmeny",
+  LOW_CALORIE_ADHERENCE: "Kalorický príjem zatiaľ nie je dostatočne stabilný",
+  RECENT_TARGET_CHANGE: "Od poslednej zmeny cieľa ešte neprešlo dosť času",
+  RECENT_WATER_WEIGHT_EVENT: "Nedávna zmena kreatínu alebo sacharidov môže skresliť váhu",
+  MORE_DATA_NEEDED: "Na odporúčanie treba doplniť dáta"
 };
 
 export const numberOrUndefined = (value: FormDataEntryValue | null) => {
@@ -95,4 +103,3 @@ export function targetForEntry(
     resolveDayType(date, snapshot.trainingDays, dayTypeOverride)
   );
 }
-

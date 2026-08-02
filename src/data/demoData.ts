@@ -1,10 +1,15 @@
 import { calculateMacros } from "../domain/macros";
 import { CALIBRATION_PROFILE, DEFAULT_EXERCISES, DEFAULT_TRAINING_DAYS } from "../domain/defaults";
+import {
+  RECOMMENDATION_CONFIG_VERSION,
+  RECOMMENDATION_ENGINE_VERSION
+} from "../domain/recommendationConfig";
 import type {
   DailyEntry,
   Exercise,
   TargetPeriod,
   TopSet,
+  TrackerProfile,
   TrainingDayPlan
 } from "../domain/types";
 import { syncStore } from "./syncStore";
@@ -35,7 +40,17 @@ const seedState = (): DemoState => ({
     training: calculateMacros(CALIBRATION_PROFILE.trainingCalories, CALIBRATION_PROFILE.proteinGrams, CALIBRATION_PROFILE.fatGrams),
     rest: calculateMacros(CALIBRATION_PROFILE.restCalories, CALIBRATION_PROFILE.proteinGrams, CALIBRATION_PROFILE.fatGrams),
     reason: "Počiatočná kalibrácia",
-    createdAtMs: Date.now()
+    createdAtMs: Date.now(),
+    engineVersion: RECOMMENDATION_ENGINE_VERSION,
+    configVersion: RECOMMENDATION_CONFIG_VERSION,
+    averageCalories: Math.round(
+      (CALIBRATION_PROFILE.trainingCalories *
+        DEFAULT_TRAINING_DAYS.filter((day) => day.enabled).length +
+        CALIBRATION_PROFILE.restCalories *
+        DEFAULT_TRAINING_DAYS.filter((day) => !day.enabled).length) /
+        7
+    ),
+    source: "initial"
   }],
   recommendations: []
 });
@@ -90,6 +105,12 @@ export function createDemoTrackerData(storage: Storage): TrackerDataSource {
     async saveTrainingDay(_uid, value: TrainingDayPlan) {
       const state = read();
       upsert(state.trainingDays, value, "weekday");
+      write(state);
+    },
+    async saveProfile(_uid, value: TrackerProfile, initialTarget?: TargetPeriod) {
+      const state = read();
+      state.profile = value;
+      if (initialTarget) upsert(state.targets, initialTarget, "id");
       write(state);
     },
     async decideRecommendation(uid, value: StoredRecommendation, nextTargets?: TargetPeriod) {

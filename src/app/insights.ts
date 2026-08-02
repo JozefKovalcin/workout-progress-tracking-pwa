@@ -1,27 +1,20 @@
-import { addDays, differenceInCalendarDays } from "date-fns";
-import { fromLocalDate, toLocalDate } from "../domain/date";
-import { resolveDayType } from "../domain/macros";
-import { workoutE1Rm } from "../domain/performance";
+import { summarizePerformance, workoutE1Rm } from "../domain/performance";
 import type { LocalDate, TopSet } from "../domain/types";
 import type { ProgressPoint } from "../domain/progress";
 import type { TrackerSnapshot } from "../data/trackerData";
-import {
-  deriveBlock,
-  resolveRecommendationFlow
-} from "./recommendationFlow";
+import { subDays } from "date-fns";
+import { fromLocalDate, toLocalDate } from "../domain/date";
+import { RECOMMENDATION_CONFIG } from "../domain/recommendationConfig";
+import { deriveRecommendationStart } from "./recommendationFlow";
 
-export interface BlockCompleteness {
-  blockStart: LocalDate;
-  blockEnd: LocalDate;
-  day: number;
-  completed: number;
-  total: number;
-  missing: {
-    weight: LocalDate[];
-    waist: LocalDate[];
-    calories: LocalDate[];
-    trainingQuality: LocalDate[];
-  };
+export interface RecommendationDataSummary {
+  windowStart: LocalDate;
+  windowEnd: LocalDate;
+  entryDays: number;
+  weightDays: number;
+  waistDays: number;
+  calorieDays: number;
+  comparableExercises: number;
 }
 
 export type FeedbackTone = "positive" | "neutral" | "negative";
@@ -45,88 +38,49 @@ function finite(value: number | undefined): value is number {
   return value !== undefined && Number.isFinite(value);
 }
 
-function datesBetween(start: LocalDate, end: LocalDate) {
-  const startDate = fromLocalDate(start);
-  const days = differenceInCalendarDays(fromLocalDate(end), startDate) + 1;
-  return Array.from({ length: Math.max(0, days) }, (_, index) =>
-    toLocalDate(addDays(startDate, index))
-  );
-}
-
-export function buildBlockCompleteness(
+export function buildRecommendationDataSummary(
   snapshot: TrackerSnapshot,
   today: LocalDate
-): BlockCompleteness {
+): RecommendationDataSummary {
   const profile = snapshot.profile;
   if (!profile) {
     return {
-      blockStart: today,
-      blockEnd: today,
-      day: 1,
-      completed: 0,
-      total: 0,
-      missing: { weight: [], waist: [], calories: [], trainingQuality: [] }
+      windowStart: today,
+      windowEnd: today,
+      entryDays: 0,
+      weightDays: 0,
+      waistDays: 0,
+      calorieDays: 0,
+      comparableExercises: 0
     };
   }
 
-  const markerBlock = deriveBlock(
+  const markerStart = deriveRecommendationStart(
     profile,
     snapshot.targets,
     snapshot.recommendations,
     today
   );
-  const { block } = resolveRecommendationFlow(
-    snapshot,
-    markerBlock.blockStart,
-    profile.evaluationDays,
-    today
+  const rollingStart = toLocalDate(
+    subDays(fromLocalDate(today), RECOMMENDATION_CONFIG.rollingWindowDays - 1)
   );
-  const visibleEnd = today < block.blockEnd ? today : block.blockEnd;
+  const windowStart = markerStart > rollingStart ? markerStart : rollingStart;
   const entriesByDate = new Map(
     snapshot.dailyEntries
-      .filter((entry) => entry.date >= block.blockStart && entry.date <= visibleEnd)
+      .filter((entry) => entry.date >= windowStart && entry.date <= today)
       .sort((a, b) => a.updatedAtMs - b.updatedAtMs)
       .map((entry) => [entry.date, entry])
   );
-  const missing: BlockCompleteness["missing"] = {
-    weight: [],
-    waist: [],
-    calories: [],
-    trainingQuality: []
-  };
-  let completed = 0;
-  let total = 0;
-
-  for (const date of datesBetween(block.blockStart, visibleEnd)) {
-    const entry = entriesByDate.get(date);
-    const dayType = resolveDayType(date, snapshot.trainingDays, entry?.dayTypeOverride);
-
-    total += 1;
-    if (finite(entry?.weightKg)) completed += 1;
-    else missing.weight.push(date);
-
-    total += 1;
-    if (finite(entry?.waistCm)) completed += 1;
-    else missing.waist.push(date);
-
-    total += 1;
-    if (finite(entry?.calories)) completed += 1;
-    else missing.calories.push(date);
-
-    if (dayType === "training") {
-      total += 1;
-      if (finite(entry?.trainingQualityScore)) completed += 1;
-      else missing.trainingQuality.push(date);
-    }
-  }
+  const entries = [...entriesByDate.values()];
 
   return {
-    blockStart: block.blockStart,
-    blockEnd: block.blockEnd,
-    day: block.day,
-    completed,
-    total,
-    missing
+    windowStart,
+    windowEnd: today,
+    entryDays: entries.length,
+    weightDays: entries.filter((entry) => finite(entry.weightKg)).length,
+    waistDays: entries.filter((entry) => finite(entry.waistCm)).length,
+    calorieDays: entries.filter((entry) => finite(entry.calories)).length,
+    comparableExercises: summarizePerformance(snapshot.topSets, today).comparableExercises
   };
 }
 

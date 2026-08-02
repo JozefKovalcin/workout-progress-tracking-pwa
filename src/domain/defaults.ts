@@ -1,15 +1,25 @@
 import type { Exercise, TrackerProfile, TrainingDayPlan } from "./types";
+import { RECOMMENDATION_CONFIG } from "./recommendationConfig";
 
 export const CALIBRATION_PROFILE: TrackerProfile = {
+  schemaVersion: 2,
   startDate: "2026-06-19",
   startingWeightKg: 81.4,
   trainingCalories: 2900,
   restCalories: 2700,
-  proteinGrams: 180,
-  fatGrams: 50,
-  evaluationDays: 14,
-  targetGainMinPct: 0.2,
-  targetGainMaxPct: 0.35
+  proteinGrams: 147,
+  fatGrams: 65,
+  targetGainMinPct: RECOMMENDATION_CONFIG.targetGainMinPctPerWeek,
+  targetGainMaxPct: RECOMMENDATION_CONFIG.targetGainMaxPctPerWeek,
+  nutrition: {
+    phase: "lean_bulk",
+    experience: "advanced",
+    activityFactor: RECOMMENDATION_CONFIG.defaultActivityFactor,
+    proteinGPerKg: RECOMMENDATION_CONFIG.defaultProteinGPerKg,
+    fatGPerKg: RECOMMENDATION_CONFIG.defaultFatGPerKg,
+    trainingDayPremiumKcal:
+      RECOMMENDATION_CONFIG.defaultTrainingDayPremiumKcal
+  }
 };
 
 const mainExerciseRows: Array<[string, string, string, number, number]> = [

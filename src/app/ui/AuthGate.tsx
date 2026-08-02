@@ -19,7 +19,7 @@ export function AuthGate({
         <div className="brand-mark">LB</div>
         <p className="eyebrow">Osobný tréningový dashboard</p>
         <h1>Lean Bulk Tracker</h1>
-        <p>Zapisuj dáta, sleduj výkon a kalórie meň až po bezpečnom 14-dňovom vyhodnotení.</p>
+        <p>Zapisuj dáta, sleduj výkon a ďalší postup upravuj podľa priebežného bezpečného odporúčania.</p>
         {error && <p className="error">{error}</p>}
         <button className="primary" disabled={authenticating} onClick={onGoogle}>
           {authenticating ? "Prihlasujem…" : "Pokračovať cez Google"}
@@ -29,4 +29,3 @@ export function AuthGate({
     </main>
   );
 }
-

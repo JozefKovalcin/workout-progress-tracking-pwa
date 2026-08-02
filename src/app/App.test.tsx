@@ -21,9 +21,9 @@ import type {
 } from "../data/trackerData";
 import { App } from "./App";
 import {
-  advanceInformationalBlocks,
-  anchorBlockEntries,
-  deriveBlock
+  currentRecommendationId,
+  deriveRecommendationStart,
+  evaluateCurrentRecommendation
 } from "./recommendationFlow";
 
 const demoMock = vi.hoisted(() => ({
@@ -59,7 +59,6 @@ const profile = {
   restCalories: 2700,
   proteinGrams: 180,
   fatGrams: 50,
-  evaluationDays: 14 as const,
   targetGainMinPct: 0.2,
   targetGainMaxPct: 0.35
 };
@@ -73,8 +72,21 @@ const initialTarget: TargetPeriod = {
   createdAtMs: 1
 };
 
-function completeEntries(): DailyEntry[] {
-  return Array.from({ length: 14 }, (_, index) => ({
+const recommendationAudit = {
+  schemaVersion: 2 as const,
+  engineVersion: "2.0.0",
+  configVersion: "lean-bulk-2026-08",
+  generatedAtMs: 1,
+  dataQuality: {
+    level: "high" as const,
+    score: 100,
+    messages: ["Dostatok dát."]
+  },
+  isProvisional: false
+};
+
+function recommendationEntries(): DailyEntry[] {
+  return Array.from({ length: 6 }, (_, index) => ({
     date: toLocalDate(addDays(fromLocalDate(profile.startDate), index)),
     weightKg: 81.4,
     waistCm: 82,
@@ -137,6 +149,7 @@ function makeDataSource(
     saveTopSet: vi.fn().mockResolvedValue(undefined),
     saveExercise: vi.fn().mockResolvedValue(undefined),
     saveTrainingDay: vi.fn().mockResolvedValue(undefined),
+    saveProfile: vi.fn().mockResolvedValue(undefined),
     decideRecommendation: vi.fn().mockResolvedValue(undefined),
     exportAll: vi.fn().mockResolvedValue({})
   };
@@ -144,102 +157,17 @@ function makeDataSource(
 
 function pendingSnapshot(overrides: Partial<TrackerSnapshot> = {}) {
   return makeSnapshot({
-    dailyEntries: completeEntries(),
+    dailyEntries: recommendationEntries(),
     topSets,
     ...overrides
   });
 }
 
 describe("recommendation flow helpers", () => {
-  it("advances an initial hold result to the next block", () => {
-    expect(
-      advanceInformationalBlocks(
-        "2026-06-19",
-        14,
-        "2026-07-03",
-        () => "hold"
-      )
-    ).toMatchObject({
-      blockStart: "2026-07-03",
-      blockEnd: "2026-07-16",
-      actionable: false
-    });
-  });
-
-  it("advances an insufficient result to the next block", () => {
-    expect(
-      advanceInformationalBlocks(
-        "2026-06-19",
-        14,
-        "2026-07-03",
-        () => "insufficient"
-      ).blockStart
-    ).toBe("2026-07-03");
-  });
-
-  it("keeps an actionable pending proposal fixed", () => {
-    expect(
-      advanceInformationalBlocks(
-        "2026-06-19",
-        14,
-        "2026-07-17",
-        () => "pending"
-      )
-    ).toMatchObject({
-      blockStart: "2026-06-19",
-      blockEnd: "2026-07-02",
-      actionable: true
-    });
-  });
-
-  it("advances across multiple informational blocks", () => {
-    const statuses = ["hold", "insufficient"] as const;
-
-    expect(
-      advanceInformationalBlocks(
-        "2026-06-19",
-        14,
-        "2026-07-17",
-        (_blockStart, _blockEnd, index) => statuses[index]
-      )
-    ).toMatchObject({
-      blockStart: "2026-07-17",
-      blockEnd: "2026-07-30",
-      day: 1,
-      actionable: false
-    });
-  });
-
-  it("stops on an incomplete current block without evaluating it", () => {
-    const evaluate = vi.fn(() => "hold" as const);
-
-    expect(
-      advanceInformationalBlocks(
-        "2026-06-19",
-        14,
-        "2026-07-02",
-        evaluate
-      )
-    ).toMatchObject({
-      blockStart: "2026-06-19",
-      blockEnd: "2026-07-02",
-      actionable: false
-    });
-    expect(evaluate).not.toHaveBeenCalled();
-  });
-
-  it("makes a block actionable only after its fourteenth date", () => {
-    expect(deriveBlock(profile, [initialTarget], [], "2026-07-02")).toMatchObject({
-      blockStart: "2026-06-19",
-      blockEnd: "2026-07-02",
-      actionable: false
-    });
-    expect(deriveBlock(profile, [initialTarget], [], "2026-07-03").actionable).toBe(true);
-  });
-
-  it("uses accepted target effective dates and rejected decision dates as recurring block markers", () => {
+  it("uses active target dates and rejected decision dates as rolling-window markers", () => {
     const futureTarget = { ...initialTarget, id: "2026-07-06", effectiveDate: "2026-07-06" as LocalDate };
     const rejected = {
+      ...recommendationAudit,
       id: "2026-07-02",
       windowStart: "2026-06-19",
       windowEnd: "2026-07-02",
@@ -251,14 +179,16 @@ describe("recommendation flow helpers", () => {
       reasonCodes: [],
       missingData: [],
       metrics: {
-        validWeightsWeek1: 7,
-        validWeightsWeek2: 7,
-        calorieDays: 14,
-        waistDays: 14,
+        weightEntries: 6,
+        calorieDays: 6,
+        waistEntries: 6,
+        observationSpanDays: 14,
+        averageCalories: 2700,
+        averageWeightKg: 81.4,
         calorieMeanAbsoluteErrorPct: 0,
         weeklyWeightChangePct: 0,
         weeklyWeightChangeKg: 0,
-        waistChangeCm: 0,
+        weeklyWaistChangeCm: 0,
         performancePercent: 0,
         repeatedExerciseDecline: false,
         averageSleep: 8,
@@ -268,49 +198,74 @@ describe("recommendation flow helpers", () => {
       decidedAtMs: fromLocalDate("2026-07-03").valueOf()
     } satisfies StoredRecommendation;
 
-    expect(deriveBlock(profile, [initialTarget, futureTarget], [], "2026-07-05").blockStart)
+    expect(deriveRecommendationStart(profile, [initialTarget, futureTarget], [], "2026-07-05"))
       .toBe("2026-06-19");
-    expect(deriveBlock(profile, [initialTarget, futureTarget], [], "2026-07-06"))
-      .toMatchObject({ blockStart: "2026-07-06", blockEnd: "2026-07-19" });
-    expect(deriveBlock(profile, [initialTarget], [rejected], "2026-07-03"))
-      .toMatchObject({ blockStart: "2026-07-03", blockEnd: "2026-07-16" });
+    expect(deriveRecommendationStart(profile, [initialTarget, futureTarget], [], "2026-07-06"))
+      .toBe("2026-07-06");
+    expect(deriveRecommendationStart(profile, [initialTarget], [rejected], "2026-07-03"))
+      .toBe("2026-07-03");
   });
 
-  it("anchors metrics to the exact block and lets a real start-day row beat the blank anchor", () => {
-    const entries = completeEntries().slice(1);
-    entries.push({
-      date: "2026-07-03",
-      weightKg: 99,
-      calories: 9999,
-      updatedAtMs: 100
+  it("evaluates all values recorded so far without waiting for a calendar deadline", () => {
+    const evaluation = evaluateCurrentRecommendation(pendingSnapshot(), "2026-07-02");
+
+    expect(evaluation).toMatchObject({
+      id: "rolling-v2-2026-07-02",
+      windowStart: "2026-06-19",
+      windowEnd: "2026-07-02",
+      entryDays: 6,
+      metrics: {
+        weightEntries: 6,
+        calorieDays: 6,
+        waistEntries: 6
+      },
+      result: { status: "pending", action: "increase_all" }
     });
-    const anchored = anchorBlockEntries(entries, "2026-06-19", "2026-07-02");
-    const metrics = buildEvaluationMetrics(
-      anchored,
-      () => initialTarget.rest,
-      {
-        overallPercent: 0,
-        comparableExercises: 1,
-        items: [],
-        repeatedDeclineExerciseIds: []
-      }
+  });
+
+  it("ignores values before the latest target and after today", () => {
+    const currentTarget = {
+      ...initialTarget,
+      id: "2026-06-22",
+      effectiveDate: "2026-06-22" as LocalDate
+    };
+    const futureEntry = {
+      ...recommendationEntries()[0],
+      date: "2026-07-03" as LocalDate,
+      updatedAtMs: 99
+    };
+    const evaluation = evaluateCurrentRecommendation(
+      pendingSnapshot({
+        targets: [initialTarget, currentTarget],
+        dailyEntries: [...recommendationEntries(), futureEntry]
+      }),
+      "2026-07-02"
     );
 
-    expect(metrics.validWeightsWeek1).toBe(6);
-    expect(metrics.validWeightsWeek2).toBe(7);
-    expect(metrics.calorieDays).toBe(13);
-    expect(anchored.some((entry) => entry.date === "2026-07-03")).toBe(false);
+    expect(evaluation).toMatchObject({
+      windowStart: "2026-06-22",
+      windowEnd: "2026-07-02",
+      entryDays: 3
+    });
+  });
 
-    const realStart = { ...completeEntries()[0], updatedAtMs: 5 };
-    const withRealStart = anchorBlockEntries([realStart, ...entries], "2026-06-19", "2026-07-02");
-    expect(Math.min(...withRealStart.filter((entry) => entry.date === "2026-06-19").map((entry) => entry.updatedAtMs)))
-      .toBeLessThan(realStart.updatedAtMs);
-    expect(buildEvaluationMetrics(withRealStart, () => initialTarget.rest, {
-      overallPercent: 0,
-      comparableExercises: 1,
-      items: [],
-      repeatedDeclineExerciseIds: []
-    }).validWeightsWeek1).toBe(7);
+  it("uses a stable rolling recommendation id for the current day", () => {
+    expect(currentRecommendationId("2026-07-02")).toBe("rolling-v2-2026-07-02");
+  });
+
+  it("caps the observation window at the latest 28 calendar days", () => {
+    const evaluation = evaluateCurrentRecommendation(
+      makeSnapshot({
+        dailyEntries: [
+          { date: "2026-06-25", weightKg: 80, updatedAtMs: 1 },
+          { date: "2026-07-04", weightKg: 81, updatedAtMs: 2 },
+          { date: "2026-07-31", weightKg: 82, updatedAtMs: 3 }
+        ]
+      }),
+      "2026-07-31"
+    );
+
+    expect(evaluation).toMatchObject({ windowStart: "2026-07-04", entryDays: 2 });
   });
 });
 
@@ -328,6 +283,52 @@ describe("App demo mode", () => {
     expect(screen.getAllByRole("button", { name: "Tréning" })).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Progress" })).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Nastavenia" })).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Otvoriť profil" })).toBeVisible();
+  });
+
+  it("saves the energy profile without silently replacing calorie targets", async () => {
+    const data = makeDataSource();
+    demoMock.source = data;
+    render(<App initialMode="demo" now={new Date(2026, 5, 19)} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Otvoriť profil" }));
+    fireEvent.click(screen.getByRole("button", { name: "Uložiť profil" }));
+
+    await waitFor(() => expect(data.saveProfile).toHaveBeenCalledOnce());
+    expect(vi.mocked(data.saveProfile).mock.calls[0][1]).toMatchObject({
+      schemaVersion: 2,
+      targetGainMinPct: 0.05,
+      targetGainMaxPct: 0.25,
+      nutrition: expect.objectContaining({
+        phase: "lean_bulk",
+        setupCompletedAtMs: expect.any(Number)
+      })
+    });
+    expect(vi.mocked(data.saveProfile).mock.calls[0][1]).not.toHaveProperty("evaluationDays");
+    expect(vi.mocked(data.saveProfile).mock.calls[0][2]).toBeUndefined();
+  });
+
+  it("previews and explicitly applies an initial TDEE target", async () => {
+    const data = makeDataSource();
+    demoMock.source = data;
+    render(<App initialMode="demo" now={new Date(2026, 5, 19)} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Otvoriť profil" }));
+    fireEvent.change(screen.getByLabelText("Pohlavie pre rovnicu"), { target: { value: "male" } });
+    fireEvent.change(screen.getByLabelText("Vek"), { target: { value: "30" } });
+    fireEvent.change(screen.getByLabelText("Výška"), { target: { value: "180" } });
+
+    expect(screen.getByText(/Počiatočný odhad:/)).toBeVisible();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Použiť odhad/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Uložiť profil" }));
+
+    await waitFor(() => expect(data.saveProfile).toHaveBeenCalledOnce());
+    expect(vi.mocked(data.saveProfile).mock.calls[0][2]).toMatchObject({
+      effectiveDate: "2026-06-20",
+      source: "initial",
+      engineVersion: "2.0.0",
+      configVersion: "lean-bulk-2026-08"
+    });
   });
 
   it("shows saving progress and confirms a saved daily entry", async () => {
@@ -398,7 +399,7 @@ describe("App demo mode", () => {
     );
   });
 
-  it("shows block completeness and copies previous day calories", async () => {
+  it("shows the rolling recommendation data summary and copies previous day calories", async () => {
     const data = makeDataSource(makeSnapshot({
       dailyEntries: [
         {
@@ -420,8 +421,9 @@ describe("App demo mode", () => {
     demoMock.source = data;
     render(<App initialMode="demo" now={new Date(2026, 5, 20)} />);
 
-    expect(await screen.findByText("Blok dát")).toBeVisible();
-    expect(screen.getByText("Pás")).toBeVisible();
+    expect(await screen.findByText("Dáta pre odporúčanie")).toBeVisible();
+    expect(within(screen.getByLabelText("Dáta pre odporúčanie")).getByText("Pás")).toBeVisible();
+    expect(screen.getByText("1 deň")).toBeVisible();
     expect(screen.getAllByText(/19\/06\/2026/).length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole("button", { name: "Kopírovať včerajšie kalórie" }));
@@ -1034,40 +1036,35 @@ describe("App demo mode", () => {
     confirm.mockRestore();
   });
 
-  it("does not offer Accept on day 14", async () => {
+  it("offers Accept as soon as the recorded values meet the safety minimum", async () => {
     demoMock.source = makeDataSource(pendingSnapshot());
     render(<App initialMode="demo" now={new Date(2026, 6, 2)} />);
 
-    expect(await screen.findByText(/Kalibrácia deň 14\/14/)).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Prijať" })).not.toBeInTheDocument();
-  });
-
-  it("offers Accept on the day after a completed block", async () => {
-    demoMock.source = makeDataSource(pendingSnapshot());
-    render(<App initialMode="demo" now={new Date(2026, 6, 3)} />);
-
+    expect((await screen.findAllByText("Priebežné vyhodnotenie")).length).toBeGreaterThan(0);
     expect(await screen.findByRole("button", { name: "Prijať" })).toBeVisible();
+    expect(screen.getByText(/Predbežné · kvalita dát medium/)).toBeVisible();
+    expect(screen.getByText(/Adaptívny výdaj:/)).toBeVisible();
   });
 
-  it("keeps the latest insufficient evaluation visible during the next block", async () => {
-    demoMock.source = makeDataSource(pendingSnapshot({ topSets: [] }));
+  it("shows which additional data the rolling recommendation needs", async () => {
+    demoMock.source = makeDataSource(pendingSnapshot({ dailyEntries: recommendationEntries().slice(0, 4), topSets: [] }));
     render(<App initialMode="demo" now={new Date(2026, 6, 3)} />);
 
     expect(await screen.findByText("Zatiaľ nemeníme ciele.")).toBeVisible();
     expect(
       screen.getByText(
-        "Na zvýšenie kalórií je potrebný aspoň jeden porovnateľný hlavný cvik."
+        "Zapíš aspoň 6 vážení."
       )
     ).toBeVisible();
-    expect(screen.getByText(/Vyhodnotený blok:/))
-      .toHaveTextContent("19/06/2026 – 02/07/2026");
+    expect(screen.getByText(/Použité záznamy:/))
+      .toHaveTextContent("19/06/2026 – 03/07/2026");
     expect(screen.getByLabelText("Použité dáta odporúčania"))
-      .toHaveTextContent("Váha14/14Kalórie14/14Pás14/14Výkonbez porovnania");
+      .toHaveTextContent("Dni4Váha4Kalórie4Pás4Výkonbez porovnania");
     expect(screen.queryByRole("button", { name: "Prijať" }))
       .not.toBeInTheDocument();
   });
 
-  it("makes an accepted target effective tomorrow from a delayed acceptance date", async () => {
+  it("makes an accepted target effective tomorrow", async () => {
     const data = makeDataSource(pendingSnapshot());
     demoMock.source = data;
     render(<App initialMode="demo" now={new Date(2026, 6, 5)} />);
@@ -1076,7 +1073,8 @@ describe("App demo mode", () => {
 
     await waitFor(() => expect(data.decideRecommendation).toHaveBeenCalledOnce());
     const [, recommendation, target] = vi.mocked(data.decideRecommendation).mock.calls[0];
-    expect(recommendation.id).toBe("2026-07-02");
+    expect(recommendation.id).toBe("rolling-v2-2026-07-05");
+    expect(recommendation.windowEnd).toBe("2026-07-05");
     expect(recommendation.decidedAtMs).toBe(fromLocalDate("2026-07-05").valueOf());
     expect(target?.effectiveDate).toBe("2026-07-06");
   });
@@ -1132,14 +1130,15 @@ describe("App demo mode", () => {
       repeatedDeclineExerciseIds: []
     });
     const accepted: StoredRecommendation = {
-      id: "2026-07-02",
+      ...recommendationAudit,
+      id: "rolling-v2-2026-07-05",
       windowStart: "2026-06-19",
-      windowEnd: "2026-07-02",
+      windowEnd: "2026-07-05",
       metrics,
       status: "accepted",
-      action: "increase_training",
+      action: "increase_all",
       calorieDeltaTraining: 100,
-      calorieDeltaRest: 0,
+      calorieDeltaRest: 100,
       confidence: "high",
       reasonCodes: ["STABLE_WEIGHT"],
       missingData: [],

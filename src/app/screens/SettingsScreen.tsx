@@ -1,9 +1,17 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { formatDisplayDate, toLocalDate } from "../../domain/date";
-import type { Exercise, TrainingDayPlan } from "../../domain/types";
+import {
+  MAX_CALORIE_ERROR_PCT,
+  MIN_CALORIE_ENTRIES,
+  MIN_WAIST_ENTRIES,
+  MIN_WEIGHT_ENTRIES
+} from "../../domain/recommendations";
+import { RECOMMENDATION_CONFIG } from "../../domain/recommendationConfig";
+import type { Exercise, LocalDate, TrainingDayPlan } from "../../domain/types";
 import type { TrackerDataSource, TrackerSnapshot } from "../../data/trackerData";
 import type { Mode } from "../appTypes";
 import { sortExercisesByGroupAndName } from "../exercises";
+import { NutritionProfileForm } from "../components/NutritionProfileForm";
 
 const CATEGORY_DATALIST_ID = "exercise-category-options";
 
@@ -45,6 +53,7 @@ interface SettingsScreenProps {
   data: TrackerDataSource;
   uid: string;
   mode: Mode;
+  today: LocalDate;
   onSignOut(): void;
 }
 
@@ -53,6 +62,7 @@ export function SettingsScreen({
   data,
   uid,
   mode,
+  today,
   onSignOut
 }: SettingsScreenProps) {
   const [newName, setNewName] = useState("");
@@ -111,13 +121,14 @@ export function SettingsScreen({
     <div className="screen">
       <header className="screen-header"><div><p className="eyebrow">{mode === "demo" ? "Lokálne dáta" : "Firebase účet"}</p><h1>Nastavenia</h1></div></header>
       <section className="panel settings-section">
-        <div className="section-title"><div><small>Profil</small><h2>Kalibrácia</h2></div></div>
+        <div className="section-title"><div><small>Profil</small><h2>Východiskové ciele</h2></div></div>
         <div className="settings-summary">
           <div><span>Štart</span><strong>{snapshot.profile ? formatDisplayDate(snapshot.profile.startDate) : "—"}</strong></div>
           <div><span>Tréning</span><strong>{snapshot.profile?.trainingCalories ?? "—"} kcal</strong></div>
           <div><span>Voľno</span><strong>{snapshot.profile?.restCalories ?? "—"} kcal</strong></div>
-          <div><span>Vyhodnotenie</span><strong>14 dní</strong></div>
+          <div><span>Vyhodnotenie</span><strong>Priebežne</strong></div>
         </div>
+        <NutritionProfileForm snapshot={snapshot} data={data} uid={uid} today={today} />
       </section>
       <section className="panel">
         <div className="section-title"><div><small>Cviky</small><h2>Hlavné cviky</h2></div></div>
@@ -165,7 +176,7 @@ export function SettingsScreen({
           );
         })}</div>
       </section>
-      <section className="panel thresholds"><small>Bezpečnostné prahy · iba na čítanie</small><h2>Vyhodnotenie po 14 dňoch</h2><p>Min. 5 vážení v každom týždni · 10 kalorických dní · 4 merania pásu · kalorická odchýlka max. 10 %.</p><p>Chýbajúce, slabé alebo protichodné dáta nikdy nevytvoria akciu na zmenu kalórií.</p></section>
+      <section className="panel thresholds"><small>Bezpečnostné prahy · iba na čítanie</small><h2>Priebežné odporúčanie</h2><p>Predbežné minimum: {MIN_WEIGHT_ENTRIES} vážení · {MIN_CALORIE_ENTRIES} kalorických dní · {MIN_WAIST_ENTRIES} merania pásu · kalorická odchýlka max. {MAX_CALORIE_ERROR_PCT} %.</p><p>Cieľ lean bulku je {RECOMMENDATION_CONFIG.targetGainMinPctPerWeek}–{RECOMMENDATION_CONFIG.targetGainMaxPctPerWeek} % hmotnosti za týždeň. Odporúčanie sa prepočíta z priebežného okna po každom zápise; nejde o uzavretý dvojtýždňový cyklus.</p></section>
       <section className="panel button-stack">
         <div className="section-title"><div><small>Dáta</small><h2>Export a import</h2></div></div>
         <button className="secondary" onClick={() => void exportJson()}>Exportovať JSON</button>

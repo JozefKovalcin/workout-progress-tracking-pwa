@@ -25,7 +25,7 @@ import {
   targetsForDate,
   trend
 } from "../helpers";
-import { buildBlockCompleteness } from "../insights";
+import { buildRecommendationDataSummary } from "../insights";
 import { StatCard } from "../ui/StatCard";
 import { SyncBadge } from "../ui/SyncBadge";
 
@@ -35,6 +35,7 @@ interface TodayScreenProps {
   uid: string;
   now: Date;
   onTraining(date: DailyEntry["date"]): void;
+  onSettings(): void;
 }
 
 function validValues(values: Array<number | undefined>) {
@@ -52,12 +53,19 @@ function weightChangePct(values: Array<number | undefined>) {
   return ((valid.at(-1)! - valid[0]) / valid[0]) * 100;
 }
 
+function slovakCount(count: number, one: string, few: string, many: string) {
+  if (count === 1) return `${count} ${one}`;
+  if (count >= 2 && count <= 4) return `${count} ${few}`;
+  return `${count} ${many}`;
+}
+
 export function TodayScreen({
   snapshot,
   data,
   uid,
   now,
-  onTraining
+  onTraining,
+  onSettings
 }: TodayScreenProps) {
   const today = toLocalDate(now);
   const [date, setDate] = useState(today);
@@ -73,12 +81,12 @@ export function TodayScreen({
   const previousDate = toLocalDate(subDays(fromLocalDate(date), 1));
   const previousEntry = snapshot.dailyEntries.find((item) => item.date === previousDate);
   const previousCalories = previousEntry?.calories;
-  const completeness = buildBlockCompleteness(snapshot, today);
-  const missingRows = [
-    ["Hmotnosť", completeness.missing.weight],
-    ["Pás", completeness.missing.waist],
-    ["Kalórie", completeness.missing.calories],
-    ["Kvalita tréningu", completeness.missing.trainingQuality]
+  const recommendationData = buildRecommendationDataSummary(snapshot, today);
+  const recommendationDataRows = [
+    ["Hmotnosť", slovakCount(recommendationData.weightDays, "záznam", "záznamy", "záznamov")],
+    ["Pás", slovakCount(recommendationData.waistDays, "záznam", "záznamy", "záznamov")],
+    ["Kalórie", slovakCount(recommendationData.calorieDays, "záznam", "záznamy", "záznamov")],
+    ["Výkon", slovakCount(recommendationData.comparableExercises, "porovnateľný cvik", "porovnateľné cviky", "porovnateľných cvikov")]
   ] as const;
   const weekDates = new Set(recentDates(today, 7));
   const weekEntries = snapshot.dailyEntries.filter((item) => weekDates.has(item.date));
@@ -137,23 +145,27 @@ export function TodayScreen({
         <SyncBadge />
       </header>
       {date !== today && <button className="text-button" onClick={() => { setDate(today); setDayTypeOverride(null); }}>← Späť na dnešok</button>}
+      {!snapshot.profile?.nutrition?.setupCompletedAtMs && (
+        <section className="panel setup-callout">
+          <div><small>Balík 4 · počiatočné nastavenie</small><h2>Spresni svoj energetický profil</h2><p>Doplň údaje pre odhad TDEE a vedecky nastavené makrá. Uloženie profilu samo nezmení tvoje kalorické ciele.</p></div>
+          <button className="secondary" onClick={onSettings}>Otvoriť profil</button>
+        </section>
+      )}
       <section className="hero-card">
         <div><span className="pill">{dayType === "training" ? "Tréningový deň" : "Voľný deň"}</span><h2>{target.calories} kcal</h2><p>{target.proteinGrams} P · {Math.round(target.carbsGrams)} C · {target.fatGrams} F</p></div>
         <button className="day-toggle" onClick={() => setDayTypeOverride(dayType === "training" ? "rest" : "training")}>Prepnúť na {dayType === "training" ? "voľno" : "tréning"}</button>
       </section>
-      <section className="panel completeness-card" aria-label="Kompletnosť dát">
+      <section className="panel recommendation-data-card" aria-label="Dáta pre odporúčanie">
         <div className="section-title">
-          <div><small>Aktuálny 14-dňový blok</small><h2>Blok dát</h2></div>
-          <span className="pill">{completeness.completed}/{completeness.total}</span>
+          <div><small>Priebežné vyhodnotenie</small><h2>Dáta pre odporúčanie</h2></div>
+          <span className="pill">{slovakCount(recommendationData.entryDays, "deň", "dni", "dní")}</span>
         </div>
-        <div className="completeness-meter" aria-hidden="true">
-          <span style={{ width: `${completeness.total ? completeness.completed / completeness.total * 100 : 0}%` }} />
-        </div>
-        <div className="missing-grid">
-          {missingRows.map(([label, dates]) => (
-            <div key={label} className={dates.length ? "missing" : "complete"}>
+        <p className="evaluation-period">Od <strong>{formatDisplayDate(recommendationData.windowStart)}</strong> do <strong>{formatDisplayDate(recommendationData.windowEnd)}</strong></p>
+        <div className="data-summary-grid">
+          {recommendationDataRows.map(([label, value]) => (
+            <div key={label}>
               <strong>{label}</strong>
-              <span>{dates.length ? dates.map(formatDisplayDate).join(", ") : "OK"}</span>
+              <span>{value}</span>
             </div>
           ))}
         </div>

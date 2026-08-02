@@ -36,7 +36,17 @@ describe("import data validation", () => {
     expect(result.dailyEntries).toHaveLength(1);
     expect(result.exercises[0]).toMatchObject({ id: DEFAULT_EXERCISES[0].id });
     expect(result.trainingDays[0]).toMatchObject({ weekday: 1 });
-    expect(result.profile?.evaluationDays).toBe(14);
+    expect(result.profile).toMatchObject({ schemaVersion: 2, targetGainMinPct: 0.05, targetGainMaxPct: 0.25 });
+    expect(result.profile).not.toHaveProperty("evaluationDays");
+  });
+
+  it("reads and removes the legacy 14-day profile field", () => {
+    const result = normalizeImportedSnapshot({
+      ...validExport,
+      profile: { ...CALIBRATION_PROFILE, evaluationDays: 14 }
+    });
+
+    expect(result.profile).not.toHaveProperty("evaluationDays");
   });
 
   it("normalizes category assignments on training days", () => {

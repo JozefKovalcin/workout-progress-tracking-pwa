@@ -1,6 +1,35 @@
 import { describe, expect, it } from "vitest";
 import { makeDailyEntry, makeTopSet } from "../test/fixtures";
-import { validateDailyEntry, validateTopSet } from "./validation";
+import { CALIBRATION_PROFILE } from "./defaults";
+import {
+  validateDailyEntry,
+  validateTopSet,
+  validateTrackerProfile
+} from "./validation";
+
+describe("validateTrackerProfile", () => {
+  it("accepts the versioned lean-bulk defaults", () => {
+    expect(validateTrackerProfile(CALIBRATION_PROFILE)).toEqual([]);
+  });
+
+  it("rejects unsafe equation and macro inputs", () => {
+    expect(validateTrackerProfile({
+      ...CALIBRATION_PROFILE,
+      nutrition: {
+        ...CALIBRATION_PROFILE.nutrition!,
+        ageYears: 12,
+        activityFactor: 3,
+        proteinGPerKg: 1,
+        fatGPerKg: 0.2
+      }
+    })).toEqual(expect.arrayContaining([
+      "Faktor aktivity nie je platný.",
+      "Bielkoviny na kilogram nie sú platné.",
+      "Tuky na kilogram nie sú platné.",
+      "Vek musí byť medzi 14 a 100 rokov."
+    ]));
+  });
+});
 
 describe("validateDailyEntry", () => {
   it("returns all invalid daily-entry messages in field order", () => {

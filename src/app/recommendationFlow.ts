@@ -1,129 +1,83 @@
-import { addDays, differenceInCalendarDays } from "date-fns";
+import { differenceInCalendarDays, subDays } from "date-fns";
 import { buildEvaluationMetrics } from "../domain/analytics";
 import { fromLocalDate, toLocalDate } from "../domain/date";
+import { estimateAdaptiveTdee } from "../domain/adaptiveTdee";
 import { resolveDayType } from "../domain/macros";
 import { summarizePerformance } from "../domain/performance";
 import { evaluateRecommendation } from "../domain/recommendations";
-import type {
-  DailyEntry,
-  LocalDate,
-  RecommendationStatus,
-  TargetPeriod,
-  TrackerProfile
-} from "../domain/types";
-import type {
-  StoredRecommendation,
-  TrackerSnapshot
-} from "../data/trackerData";
+import {
+  RECOMMENDATION_CONFIG,
+  RECOMMENDATION_CONFIG_VERSION,
+  RECOMMENDATION_ENGINE_VERSION
+} from "../domain/recommendationConfig";
+import { nutritionPreferencesFor } from "../domain/nutrition";
+import type { LocalDate, TargetPeriod, TrackerProfile } from "../domain/types";
+import type { StoredRecommendation, TrackerSnapshot } from "../data/trackerData";
 import { targetsForDate } from "./helpers";
 
-export interface RecommendationBlock {
-  blockStart: LocalDate;
-  blockEnd: LocalDate;
-  day: number;
-  actionable: boolean;
+export interface CurrentRecommendationEvaluation {
+  id: string;
+  windowStart: LocalDate;
+  windowEnd: LocalDate;
+  entryDays: number;
+  metrics: ReturnType<typeof buildEvaluationMetrics>;
+  result: StoredRecommendation | ReturnType<typeof evaluateRecommendation>;
+  adaptiveTdee: ReturnType<typeof estimateAdaptiveTdee>;
 }
 
-function blockFromStart(
-  blockStart: LocalDate,
-  evaluationDays: number,
-  today: LocalDate
-): RecommendationBlock {
-  const blockEnd = toLocalDate(
-    addDays(fromLocalDate(blockStart), evaluationDays - 1)
-  );
-  const elapsedDays =
-    differenceInCalendarDays(fromLocalDate(today), fromLocalDate(blockStart)) + 1;
-
-  return {
-    blockStart,
-    blockEnd,
-    day: Math.max(1, Math.min(evaluationDays, elapsedDays)),
-    actionable: today > blockEnd
-  };
-}
-
-export function advanceInformationalBlocks(
-  markerBlockStart: LocalDate,
-  evaluationDays: number,
-  today: LocalDate,
-  evaluateBlock: (
-    blockStart: LocalDate,
-    blockEnd: LocalDate,
-    index: number
-  ) => RecommendationStatus | undefined
-): RecommendationBlock {
-  let blockStart = markerBlockStart;
-  let index = 0;
-
-  while (true) {
-    const block = blockFromStart(blockStart, evaluationDays, today);
-    if (!block.actionable) return block;
-
-    const status = evaluateBlock(block.blockStart, block.blockEnd, index);
-    if (status !== "hold" && status !== "insufficient") return block;
-
-    blockStart = toLocalDate(addDays(fromLocalDate(block.blockEnd), 1));
-    index += 1;
-  }
-}
-
-export function deriveBlock(
+/**
+ * Keeps recommendations focused on data collected under the current target.
+ * A rejected recommendation also starts a fresh observation window, because
+ * the user explicitly chose to keep the current target at that point.
+ */
+export function deriveRecommendationStart(
   profile: TrackerProfile,
   targets: TargetPeriod[],
   recommendations: StoredRecommendation[],
   today: LocalDate
-): RecommendationBlock {
+): LocalDate {
   const markers = [
     profile.startDate,
     ...targets.map((target) => target.effectiveDate),
     ...recommendations
-      .filter((recommendation) =>
-        recommendation.status === "rejected" &&
-        recommendation.decidedAtMs !== undefined
+      .filter(
+        (recommendation) =>
+          recommendation.status === "rejected" &&
+          recommendation.decidedAtMs !== undefined
       )
-      .map((recommendation) =>
-        toLocalDate(new Date(recommendation.decidedAtMs!))
-      )
+      .map((recommendation) => toLocalDate(new Date(recommendation.decidedAtMs!)))
   ].filter((date) => date <= today);
-  const blockStart = markers.sort().at(-1) ?? profile.startDate;
-  return blockFromStart(blockStart, profile.evaluationDays, today);
+
+  return markers.sort().at(-1) ?? profile.startDate;
 }
 
-export function anchorBlockEntries(
-  entries: DailyEntry[],
-  blockStart: LocalDate,
-  blockEnd: LocalDate
-): DailyEntry[] {
-  const inBlock = entries.filter(
-    (entry) => entry.date >= blockStart && entry.date <= blockEnd
-  );
-  const earliestUpdatedAt = inBlock.length
-    ? Math.min(...inBlock.map((entry) => entry.updatedAtMs))
-    : 0;
-
-  return [
-    ...inBlock,
-    {
-      date: blockStart,
-      updatedAtMs: earliestUpdatedAt - 1
-    }
-  ];
+export function currentRecommendationId(today: LocalDate) {
+  return `rolling-v2-${today}`;
 }
 
-export function evaluateSnapshotRecommendationBlock(
+export function evaluateCurrentRecommendation(
   snapshot: TrackerSnapshot,
-  blockStart: LocalDate,
-  blockEnd: LocalDate
-) {
-  const performance = summarizePerformance(snapshot.topSets, blockEnd);
-  const blockEntries = anchorBlockEntries(
-    snapshot.dailyEntries,
-    blockStart,
-    blockEnd
+  today: LocalDate
+): CurrentRecommendationEvaluation | null {
+  const profile = snapshot.profile;
+  if (!profile) return null;
+
+  const markerStart = deriveRecommendationStart(
+    profile,
+    snapshot.targets,
+    snapshot.recommendations,
+    today
   );
+  const rollingStart = toLocalDate(
+    subDays(fromLocalDate(today), RECOMMENDATION_CONFIG.rollingWindowDays - 1)
+  );
+  const windowStart = markerStart > rollingStart ? markerStart : rollingStart;
+  const entries = snapshot.dailyEntries.filter(
+    (entry) => entry.date >= windowStart && entry.date <= today
+  );
+  const performance = summarizePerformance(snapshot.topSets, today);
   const metrics = buildEvaluationMetrics(
-    blockEntries,
+    entries,
     (date) =>
       targetsForDate(
         snapshot.targets,
@@ -131,65 +85,54 @@ export function evaluateSnapshotRecommendationBlock(
         resolveDayType(
           date,
           snapshot.trainingDays,
-          blockEntries.find((row) => row.date === date)?.dayTypeOverride
+          entries.find((entry) => entry.date === date)?.dayTypeOverride
         )
       ),
     performance
   );
-  const stored = snapshot.recommendations.find((item) => item.id === blockEnd);
+  const id = currentRecommendationId(today);
+  const stored = snapshot.recommendations.find((item) => item.id === id);
+  const latestTarget = [...snapshot.targets]
+    .filter((target) => target.effectiveDate <= today)
+    .sort((left, right) => left.effectiveDate.localeCompare(right.effectiveDate))
+    .at(-1);
+  const preferences = nutritionPreferencesFor(profile);
+  const recentEventDates = [
+    preferences.creatineChangeDate,
+    preferences.largeCarbChangeDate
+  ].filter((date): date is LocalDate => date !== undefined && date <= today);
+  const hasRecentWaterWeightEvent = recentEventDates.some(
+    (date) =>
+      differenceInCalendarDays(fromLocalDate(today), fromLocalDate(date)) <
+      RECOMMENDATION_CONFIG.waterEventCooldownDays
+  );
+  const result = evaluateRecommendation(metrics, {
+    daysSinceTargetChange: latestTarget
+      ? differenceInCalendarDays(
+          fromLocalDate(today),
+          fromLocalDate(latestTarget.effectiveDate)
+        )
+      : undefined,
+    hasRecentWaterWeightEvent
+  });
+  const adaptiveTdee = estimateAdaptiveTdee(
+    metrics,
+    result.dataQuality,
+    latestTarget?.adaptiveTdeeKcal
+  );
 
   return {
+    id,
+    windowStart,
+    windowEnd: today,
+    entryDays: new Set(entries.map((entry) => entry.date)).size,
     metrics,
-    result: stored ?? evaluateRecommendation(metrics)
+    result: stored ?? result,
+    adaptiveTdee: stored?.adaptiveTdee ?? adaptiveTdee
   };
 }
 
-export function resolveRecommendationFlow(
-  snapshot: TrackerSnapshot,
-  markerBlockStart: LocalDate,
-  evaluationDays: number,
-  today: LocalDate
-) {
-  let latestInformationalEvaluation:
-    | (ReturnType<typeof evaluateSnapshotRecommendationBlock> & {
-        blockStart: LocalDate;
-        blockEnd: LocalDate;
-      })
-    | null = null;
-  const block = advanceInformationalBlocks(
-    markerBlockStart,
-    evaluationDays,
-    today,
-    (blockStart, blockEnd) => {
-      const evaluation = evaluateSnapshotRecommendationBlock(
-        snapshot,
-        blockStart,
-        blockEnd
-      );
-      if (
-        evaluation.result.status === "hold" ||
-        evaluation.result.status === "insufficient"
-      ) {
-        latestInformationalEvaluation = {
-          ...evaluation,
-          blockStart,
-          blockEnd
-        };
-      }
-      return evaluation.result.status;
-    }
-  );
-  const evaluation = block.actionable
-    ? {
-        ...evaluateSnapshotRecommendationBlock(
-          snapshot,
-          block.blockStart,
-          block.blockEnd
-        ),
-        blockStart: block.blockStart,
-        blockEnd: block.blockEnd
-      }
-    : latestInformationalEvaluation;
-
-  return { block, evaluation };
-}
+export const recommendationAuditVersions = {
+  engineVersion: RECOMMENDATION_ENGINE_VERSION,
+  configVersion: RECOMMENDATION_CONFIG_VERSION
+};

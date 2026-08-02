@@ -148,10 +148,10 @@ export function App({ initialMode, now = new Date() }: AppProps) {
   if (!snapshot.profile) return <main className="loading"><div className="brand-mark">LB</div><p>Pripravujem tracker…</p></main>;
 
   const content = {
-    today: <TodayScreen snapshot={snapshot} data={data} uid={uid} now={now} onTraining={openTraining} />,
+    today: <TodayScreen snapshot={snapshot} data={data} uid={uid} now={now} onTraining={openTraining} onSettings={() => setScreen("settings")} />,
     training: <TrainingScreen snapshot={snapshot} data={data} uid={uid} today={today} selectedDate={trainingDate} onDateChange={setTrainingDate} onSwitchDayToTraining={(date) => void switchDayToTraining(date)} />,
     progress: <ProgressScreen snapshot={snapshot} today={today} />,
-    settings: <SettingsScreen snapshot={snapshot} data={data} uid={uid} mode={mode} onSignOut={() => void signOut()} />
+    settings: <SettingsScreen snapshot={snapshot} data={data} uid={uid} mode={mode} today={today} onSignOut={() => void signOut()} />
   }[screen];
 
   return (

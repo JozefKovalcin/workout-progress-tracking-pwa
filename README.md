@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/JozefKovalcin/workout-progress-tracking-pwa/actions/workflows/ci.yml/badge.svg)](https://github.com/JozefKovalcin/workout-progress-tracking-pwa/actions/workflows/ci.yml)
 
-Lean Bulk Tracker is a compact personal PWA for tracking lean-bulk progress, top sets, bodyweight trends, and conservative 14-day calorie recommendations. It is intentionally a smaller portfolio project: focused, testable, and useful without requiring a paid backend or API key.
+Lean Bulk Tracker is a compact personal PWA for tracking lean-bulk progress, top sets, bodyweight trends, and conservative calorie recommendations based on the values recorded so far. It is intentionally a smaller portfolio project: focused, testable, and useful without requiring a paid backend or API key.
 
 ## Project Overview
 
@@ -12,7 +12,11 @@ The app helps a lifter record daily bodyweight, training performance, and progre
 
 - Daily bodyweight and lean-bulk progress tracking.
 - Top-set logging for strength progress.
-- Conservative 14-day calorie recommendation flow.
+- Versioned rolling calorie recommendations recalculated after every new entry.
+- Visible data-quality score and adaptive TDEE range derived from recorded intake and weight trend.
+- Lean-bulk targets of 0.05–0.25 % bodyweight per week with conservative 100/150 kcal adjustments.
+- Editable energy profile with measured RMR, Cunningham, or Mifflin–St Jeor fallback.
+- Protein and fat targets derived from bodyweight, with weekly calories distributed across training and rest days.
 - Local demo mode backed by `localStorage`.
 - Optional Firebase mode with Google Authentication, Firestore, offline persistence, and hosting.
 - Automated tests for core data and recommendation behavior.
@@ -45,6 +49,8 @@ pnpm build
 ```
 
 The committed `.env.e2e` file contains only fake/demo Firebase values for local end-to-end tests.
+
+The tracker intentionally stores only total daily calories in its daily log. Daily macro ingestion and external nutrition-service synchronization are outside the current implementation.
 
 ## Cloud / Firebase Mode
 

@@ -27,8 +27,30 @@ UX requirements:
 Success state:
 
 * user knows the day was saved,
-* user knows whether the 14-day block has enough data,
+* user knows which recorded values are used by the current recommendation,
 * user can move to training quickly if today is a training day.
+
+## Rolling recommendation flow
+
+Goal:
+User should always see the safest next step supported by the values recorded so far, without waiting for a fixed calendar block.
+
+UX requirements:
+
+* evaluate a rolling window after each saved entry,
+* show the exact date range and counts used,
+* show data quality as low, medium, or high plus a numeric score,
+* show the adaptive TDEE estimate as a range when available,
+* label provisional recommendations clearly,
+* explain holds caused by low adherence, a recent target change, or a water-weight event,
+* require explicit acceptance before changing targets,
+* show the engine and configuration version used for the result.
+
+Success state:
+
+* missing data produces a concrete logging next step,
+* sufficient data produces an increase, decrease, or hold recommendation,
+* the recommendation can be audited later from its stored metrics and versions.
 
 ## Training logging flow
 
@@ -92,9 +114,19 @@ Settings sections:
 * Data,
 * Cloud/demo state.
 
+Profile setup includes:
+
+* training experience,
+* optional measured RMR or equation inputs,
+* activity factor,
+* protein and fat grams per kilogram,
+* training-day calorie premium,
+* recent creatine or large carbohydrate-change dates.
+
 UX requirements:
 
 * destructive actions require confirmation,
 * archived exercises should be understandable,
 * export/import actions should explain scope,
 * cloud mode should not allow unsafe bulk overwrite unless explicitly designed and tested.
+* saving the profile must not silently replace calorie targets; applying the initial estimate requires a separate opt-in.

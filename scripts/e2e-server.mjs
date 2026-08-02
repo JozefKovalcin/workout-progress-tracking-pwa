@@ -31,5 +31,7 @@ async function close() {
 process.on("SIGINT", () => void close());
 process.on("SIGTERM", () => void close());
 
-const maxLifetime = setTimeout(() => void close(), 60_000);
+// Keep the safety stop comfortably above the full Playwright suite timeout.
+// Playwright still shuts the server down immediately through SIGTERM.
+const maxLifetime = setTimeout(() => void close(), 3 * 60_000);
 maxLifetime.unref();

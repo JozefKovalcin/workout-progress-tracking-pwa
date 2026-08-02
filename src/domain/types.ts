@@ -2,17 +2,40 @@ export type LocalDate = `${number}-${number}-${number}`;
 export type DayType = "training" | "rest";
 export type RecommendationStatus = "pending" | "accepted" | "rejected" | "insufficient" | "hold";
 export type Confidence = "low" | "medium" | "high";
+export type NutritionPhase = "lean_bulk";
+export type TrainingExperience = "intermediate" | "advanced";
+export type SexForEquation = "male" | "female";
+
+export interface NutritionPreferences {
+  phase: NutritionPhase;
+  experience: TrainingExperience;
+  ageYears?: number;
+  heightCm?: number;
+  sexForEquation?: SexForEquation;
+  bodyFatPercent?: number;
+  measuredRmrKcal?: number;
+  activityFactor: number;
+  proteinGPerKg: number;
+  fatGPerKg: number;
+  trainingDayPremiumKcal: number;
+  creatineChangeDate?: LocalDate;
+  largeCarbChangeDate?: LocalDate;
+  setupCompletedAtMs?: number;
+}
 
 export interface TrackerProfile {
+  schemaVersion?: 2;
   startDate: LocalDate;
   startingWeightKg: number;
   trainingCalories: number;
   restCalories: number;
   proteinGrams: number;
   fatGrams: number;
-  evaluationDays: 14;
+  /** @deprecated Retained only so older backups continue to load. */
+  evaluationDays?: 14;
   targetGainMinPct: number;
   targetGainMaxPct: number;
+  nutrition?: NutritionPreferences;
 }
 
 export interface DailyEntry {
@@ -79,4 +102,9 @@ export interface TargetPeriod {
   rest: MacroTargets;
   reason: string;
   createdAtMs: number;
+  engineVersion?: string;
+  configVersion?: string;
+  adaptiveTdeeKcal?: number;
+  averageCalories?: number;
+  source?: "initial" | "manual" | "recommendation";
 }

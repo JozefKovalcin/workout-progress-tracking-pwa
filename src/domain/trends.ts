@@ -1,3 +1,5 @@
+import { RECOMMENDATION_CONFIG } from "./recommendationConfig";
+
 export type TrendTone = "positive" | "negative" | "neutral" | "warning";
 
 export interface TrendClassification {
@@ -12,11 +14,11 @@ export interface WeightTrendInput {
   targetGainMaxPct: number;
 }
 
-export const CALORIE_ADHERENCE_GOOD_MAX_PCT = 10;
-export const FAST_WEIGHT_GAIN_WEEKLY_PCT = 0.5;
+export const CALORIE_ADHERENCE_GOOD_MAX_PCT = RECOMMENDATION_CONFIG.maxCalorieMeanAbsoluteErrorPct;
+export const FAST_WEIGHT_GAIN_WEEKLY_PCT = RECOMMENDATION_CONFIG.warningGainMaxPctPerWeek;
 export const FAST_WEIGHT_LOSS_WEEKLY_PCT = -0.5;
 export const WAIST_WARNING_CHANGE_CM = 0.1;
-export const WAIST_DANGER_CHANGE_CM = 0.5;
+export const WAIST_DANGER_CHANGE_CM = RECOMMENDATION_CONFIG.waistWarningCmPerWeek;
 
 const positive = (): TrendClassification => ({
   tone: "positive",

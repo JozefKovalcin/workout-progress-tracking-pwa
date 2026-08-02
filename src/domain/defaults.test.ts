@@ -4,18 +4,24 @@ import { CALIBRATION_PROFILE, DEFAULT_EXERCISES, DEFAULT_TRAINING_DAYS } from ".
 import { makeDailyEntry, makeExercise, makeTopSet } from "../test/fixtures";
 
 describe("default tracker data", () => {
-  it("starts the stabilization block on 2026-06-19", () => {
+  it("starts the rolling lean-bulk profile on 2026-06-19", () => {
     expect(CALIBRATION_PROFILE).toMatchObject({
       startDate: "2026-06-19",
       startingWeightKg: 81.4,
       trainingCalories: 2900,
       restCalories: 2700,
-      proteinGrams: 180,
-      fatGrams: 50,
-      evaluationDays: 14,
-      targetGainMinPct: 0.2,
-      targetGainMaxPct: 0.35
+      proteinGrams: 147,
+      fatGrams: 65,
+      targetGainMinPct: 0.05,
+      targetGainMaxPct: 0.25,
+      schemaVersion: 2,
+      nutrition: expect.objectContaining({
+        phase: "lean_bulk",
+        proteinGPerKg: 1.8,
+        fatGPerKg: 0.8
+      })
     });
+    expect(CALIBRATION_PROFILE).not.toHaveProperty("evaluationDays");
   });
 
   it("defines all main exercises in their configured order", () => {

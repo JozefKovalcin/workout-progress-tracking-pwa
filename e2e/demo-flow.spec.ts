@@ -83,6 +83,7 @@ test("demo flow saves daily data, training, progress, and export", async ({ page
   await expect(page.getByText("Aspoň 2 merania zobrazia trend.").first()).toBeVisible();
 
   await page.getByRole("button", { name: "Nastavenia" }).first().click();
+  await expect(page.getByRole("spinbutton", { name: "Faktor aktivity" })).toBeVisible();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Exportovať JSON" }).click();
   await expect((await download).suggestedFilename()).toContain("lean-bulk-export");
@@ -130,9 +131,9 @@ test("mobile training finder stays readable and inside the viewport", async ({ p
   ).toBeLessThanOrEqual(390);
 });
 
-test("completed informational recommendation remains visible in the next block", async ({ page }) => {
-  await freezeDate(page, "2026-07-03");
-  const dailyEntries = Array.from({ length: 14 }, (_, index) => {
+test("recommendation uses the values recorded so far without a calendar deadline", async ({ page }) => {
+  await freezeDate(page, "2026-06-26");
+  const dailyEntries = Array.from({ length: 8 }, (_, index) => {
     const date = new Date(Date.UTC(2026, 5, 19 + index))
       .toISOString()
       .slice(0, 10);
@@ -158,14 +159,41 @@ test("completed informational recommendation remains visible in the next block",
         restCalories: 2700,
         proteinGrams: 180,
         fatGrams: 50,
-        evaluationDays: 14,
-        targetGainMinPct: 0.2,
-        targetGainMaxPct: 0.35
+        targetGainMinPct: 0.05,
+        targetGainMaxPct: 0.25,
+        schemaVersion: 2,
+        nutrition: {
+          phase: "lean_bulk",
+          experience: "advanced",
+          activityFactor: 1.55,
+          proteinGPerKg: 1.8,
+          fatGPerKg: 0.8,
+          trainingDayPremiumKcal: 200,
+          setupCompletedAtMs: 1
+        }
       },
       dailyEntries: entries,
       exercises: [],
       trainingDays: [],
-      topSets: [],
+      topSets: [{
+        id: "2026-06-18__rdl",
+        date: "2026-06-18",
+        exerciseId: "rdl",
+        weightKg: 100,
+        reps: 8,
+        rir: 1,
+        estimated1RmKg: 126.67,
+        updatedAtMs: 1
+      }, {
+        id: "2026-06-26__rdl",
+        date: "2026-06-26",
+        exerciseId: "rdl",
+        weightKg: 100,
+        reps: 8,
+        rir: 1,
+        estimated1RmKg: 126.67,
+        updatedAtMs: 2
+      }],
       targets: [{
         id: "2026-06-19",
         effectiveDate: "2026-06-19",
@@ -182,7 +210,8 @@ test("completed informational recommendation remains visible in the next block",
           fatGrams: 50
         },
         reason: "Initial",
-        createdAtMs: 1
+        createdAtMs: 1,
+        source: "initial"
       }],
       recommendations: []
     }));
@@ -190,9 +219,8 @@ test("completed informational recommendation remains visible in the next block",
   await page.reload();
   await page.getByRole("button", { name: "Lokálny demo režim" }).click();
 
-  await expect(page.getByText("Zatiaľ nemeníme ciele.")).toBeVisible();
-  await expect(page.getByText(/19\/06\/2026 – 02\/07\/2026/)).toBeVisible();
-  await expect(page.getByLabel("Použité dáta odporúčania")).toContainText("Váha14/14");
-  await expect(page.locator(".completeness-card")).toContainText("03/07/2026");
-  await expect(page.getByRole("button", { name: "Prijať" })).toHaveCount(0);
+  await expect(page.getByText(/19\/06\/2026 – 26\/06\/2026/)).toBeVisible();
+  await expect(page.getByLabel("Použité dáta odporúčania")).toContainText("Váha8");
+  await expect(page.getByLabel("Dáta pre odporúčanie")).toContainText("8 dní");
+  await expect(page.getByRole("button", { name: "Prijať" })).toBeVisible();
 });

@@ -3,7 +3,7 @@ import { calculateE1Rm, workoutE1Rm } from "../domain/performance";
 import type { DailyEntry, LocalDate, TopSet, TrackerProfile, TrainingDayPlan } from "../domain/types";
 import type { TrackerSnapshot } from "../data/trackerData";
 import {
-  buildBlockCompleteness,
+  buildRecommendationDataSummary,
   buildMovingAverageSeries,
   describeTrainingFeedback,
   previousBestTopSets,
@@ -17,7 +17,6 @@ const profile: TrackerProfile = {
   restCalories: 2700,
   proteinGrams: 180,
   fatGrams: 50,
-  evaluationDays: 14,
   targetGainMinPct: 0.2,
   targetGainMaxPct: 0.35
 };
@@ -69,8 +68,8 @@ function topSet(date: LocalDate, weightKg: number, reps: number): TopSet {
 }
 
 describe("app insights", () => {
-  it("summarizes missing data for the current 14-day block through today", () => {
-    const result = buildBlockCompleteness(snapshot([
+  it("summarizes the values available to the rolling recommendation", () => {
+    const result = buildRecommendationDataSummary(snapshot([
       {
         date: "2026-06-19",
         dayTypeOverride: "training",
@@ -89,30 +88,28 @@ describe("app insights", () => {
     ]), "2026-06-20");
 
     expect(result).toMatchObject({
-      blockStart: "2026-06-19",
-      blockEnd: "2026-07-02",
-      day: 2,
-      completed: 5,
-      total: 7
+      windowStart: "2026-06-19",
+      windowEnd: "2026-06-20",
+      entryDays: 2,
+      weightDays: 2,
+      waistDays: 1,
+      calorieDays: 1,
+      comparableExercises: 0
     });
-    expect(result.missing.weight).toEqual([]);
-    expect(result.missing.waist).toEqual(["2026-06-19"]);
-    expect(result.missing.calories).toEqual(["2026-06-20"]);
-    expect(result.missing.trainingQuality).toEqual([]);
   });
 
-  it("moves completeness dates to the next block after an informational result", () => {
-    const result = buildBlockCompleteness(snapshot([]), "2026-07-03");
+  it("does not invent missing calendar records", () => {
+    const result = buildRecommendationDataSummary(snapshot([]), "2026-07-03");
 
     expect(result).toMatchObject({
-      blockStart: "2026-07-03",
-      blockEnd: "2026-07-16",
-      day: 1
+      windowStart: "2026-06-19",
+      windowEnd: "2026-07-03",
+      entryDays: 0,
+      weightDays: 0,
+      waistDays: 0,
+      calorieDays: 0,
+      comparableExercises: 0
     });
-    expect(result.missing.weight).toEqual(["2026-07-03"]);
-    expect(result.missing.waist).toEqual(["2026-07-03"]);
-    expect(result.missing.calories).toEqual(["2026-07-03"]);
-    expect(result.missing.trainingQuality).toEqual(["2026-07-03"]);
   });
 
   it("builds a seven-day moving average over available points", () => {

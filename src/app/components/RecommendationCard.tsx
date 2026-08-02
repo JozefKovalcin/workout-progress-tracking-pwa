@@ -5,17 +5,19 @@ import {
   fromLocalDate,
   toLocalDate
 } from "../../domain/date";
-import { calculateMacros } from "../../domain/macros";
+import { calculateLeanBulkMacros } from "../../domain/macros";
+import { nutritionPreferencesFor } from "../../domain/nutrition";
+import {
+  RECOMMENDATION_CONFIG_VERSION,
+  RECOMMENDATION_ENGINE_VERSION
+} from "../../domain/recommendationConfig";
 import type { LocalDate, MacroTargets, TargetPeriod } from "../../domain/types";
 import type {
   StoredRecommendation,
   TrackerDataSource,
   TrackerSnapshot
 } from "../../data/trackerData";
-import {
-  deriveBlock,
-  resolveRecommendationFlow
-} from "../recommendationFlow";
+import { evaluateCurrentRecommendation } from "../recommendationFlow";
 import { reasonLabels } from "../helpers";
 
 interface RecommendationCardProps {
@@ -38,32 +40,18 @@ export function RecommendationCard({
   const [decisionError, setDecisionError] = useState("");
   const decidingRef = useRef(false);
   const profile = snapshot.profile!;
-  const markerBlock = deriveBlock(
-    profile,
-    snapshot.targets,
-    snapshot.recommendations,
-    today
-  );
-  const {
-    block: { day },
-    evaluation
-  } = resolveRecommendationFlow(
-    snapshot,
-    markerBlock.blockStart,
-    profile.evaluationDays,
-    today
-  );
+  const evaluation = evaluateCurrentRecommendation(snapshot, today);
   const metrics = evaluation?.metrics;
   const result = evaluation?.result ?? null;
-  const evaluatedBlockStart = evaluation?.blockStart;
-  const evaluatedBlockEnd = evaluation?.blockEnd;
+  const windowStart = evaluation?.windowStart;
+  const windowEnd = evaluation?.windowEnd;
+  const preferences = nutritionPreferencesFor(profile);
 
   const decide = async (accepted: boolean) => {
     if (
       !result ||
       !metrics ||
-      !evaluatedBlockStart ||
-      !evaluatedBlockEnd ||
+      !evaluation ||
       decidingRef.current
     ) return;
     decidingRef.current = true;
@@ -71,23 +59,59 @@ export function RecommendationCard({
     setDecisionError("");
     const recommendation: StoredRecommendation = {
       ...result,
-      id: evaluatedBlockEnd,
-      windowStart: evaluatedBlockStart,
-      windowEnd: evaluatedBlockEnd,
+      schemaVersion: 2,
+      engineVersion: RECOMMENDATION_ENGINE_VERSION,
+      configVersion: RECOMMENDATION_CONFIG_VERSION,
+      generatedAtMs: fromLocalDate(today).valueOf(),
+      id: evaluation.id,
+      windowStart: evaluation.windowStart,
+      windowEnd: evaluation.windowEnd,
       metrics,
+      ...(evaluation.adaptiveTdee
+        ? { adaptiveTdee: evaluation.adaptiveTdee }
+        : {}),
       status: accepted ? "accepted" : "rejected",
       decidedAtMs: fromLocalDate(today).valueOf()
     };
     let next: TargetPeriod | undefined;
     if (accepted) {
       const effectiveDate = toLocalDate(addDays(fromLocalDate(today), 1));
+      const weightKg =
+        Number.isFinite(metrics.averageWeightKg) && metrics.averageWeightKg > 0
+          ? metrics.averageWeightKg
+          : profile.startingWeightKg;
+      const training = calculateLeanBulkMacros({
+        calories:
+          currentTargets.training.calories + result.calorieDeltaTraining,
+        weightKg,
+        proteinGPerKg: preferences.proteinGPerKg,
+        fatGPerKg: preferences.fatGPerKg
+      });
+      const rest = calculateLeanBulkMacros({
+        calories: currentTargets.rest.calories + result.calorieDeltaRest,
+        weightKg,
+        proteinGPerKg: preferences.proteinGPerKg,
+        fatGPerKg: preferences.fatGPerKg
+      });
+      const trainingDays = snapshot.trainingDays.filter((day) => day.enabled).length;
       next = {
         id: effectiveDate,
         effectiveDate,
-        training: calculateMacros(currentTargets.training.calories + result.calorieDeltaTraining, profile.proteinGrams, profile.fatGrams),
-        rest: calculateMacros(currentTargets.rest.calories + result.calorieDeltaRest, profile.proteinGrams, profile.fatGrams),
+        training,
+        rest,
         reason: result.reasonCodes.join(", "),
-        createdAtMs: fromLocalDate(today).valueOf()
+        createdAtMs: fromLocalDate(today).valueOf(),
+        engineVersion: RECOMMENDATION_ENGINE_VERSION,
+        configVersion: RECOMMENDATION_CONFIG_VERSION,
+        ...(evaluation.adaptiveTdee
+          ? { adaptiveTdeeKcal: evaluation.adaptiveTdee.kcal }
+          : {}),
+        averageCalories: Math.round(
+          (training.calories * trainingDays +
+            rest.calories * (7 - trainingDays)) /
+            7
+        ),
+        source: "recommendation"
       };
     }
     try {
@@ -107,30 +131,48 @@ export function RecommendationCard({
   return (
     <section className="panel recommendation">
       <button className="panel-toggle" aria-label="Odporúčanie" onClick={() => setOpen(!open)}>
-        <span><small>Kalibrácia deň {day}/14</small><strong>Odporúčanie</strong></span>
+        <span><small>Priebežné vyhodnotenie</small><strong>Odporúčanie</strong></span>
         <span>{open ? "−" : "+"}</span>
       </button>
       {open && (
         <div className="recommendation-body">
-          {!result && <p><strong>Najprv dokonči 14-dňový blok.</strong> Dovtedy sa kalórie nemenia.</p>}
-          {result && evaluatedBlockStart && evaluatedBlockEnd && (
+          {windowStart && windowEnd && (
             <p className="evaluation-period">
-              Vyhodnotený blok: <strong>{formatDisplayDate(evaluatedBlockStart)} – {formatDisplayDate(evaluatedBlockEnd)}</strong>
+              Použité záznamy: <strong>{formatDisplayDate(windowStart)} – {formatDisplayDate(windowEnd)}</strong>
             </p>
           )}
           {metrics && (
             <div className="evaluation-metrics" aria-label="Použité dáta odporúčania">
-              <div><span>Váha</span><strong>{metrics.validWeightsWeek1 + metrics.validWeightsWeek2}/14</strong></div>
-              <div><span>Kalórie</span><strong>{metrics.calorieDays}/14</strong></div>
-              <div><span>Pás</span><strong>{metrics.waistDays}/14</strong></div>
+              <div><span>Dni</span><strong>{evaluation?.entryDays ?? 0}</strong></div>
+              <div><span>Váha</span><strong>{metrics.weightEntries}</strong></div>
+              <div><span>Kalórie</span><strong>{metrics.calorieDays}</strong></div>
+              <div><span>Pás</span><strong>{metrics.waistEntries}</strong></div>
               <div><span>Výkon</span><strong>{metrics.performancePercent === null ? "bez porovnania" : `${metrics.performancePercent.toFixed(1)} %`}</strong></div>
             </div>
           )}
+          {result && (
+            <div className="recommendation-audit">
+              <span className={`status-pill ${result.dataQuality.level === "high" ? "status-good" : result.dataQuality.level === "medium" ? "status-warning" : "status-neutral"}`}>
+                {result.isProvisional ? "Predbežné" : "Stabilné"} · kvalita dát {result.dataQuality.level} · {result.dataQuality.score} %
+              </span>
+              {evaluation?.adaptiveTdee && (
+                <p>
+                  Adaptívny výdaj: <strong>{evaluation.adaptiveTdee.kcal} kcal/deň</strong>{" "}
+                  ({evaluation.adaptiveTdee.lowKcal}–{evaluation.adaptiveTdee.highKcal})
+                </p>
+              )}
+              <small>Výpočet {RECOMMENDATION_ENGINE_VERSION} · konfigurácia {RECOMMENDATION_CONFIG_VERSION}</small>
+            </div>
+          )}
           {result?.status === "insufficient" && (
-            <><p><strong>Zatiaľ nemeníme ciele.</strong> Výsledok bloku je vypočítaný, ale bezpečnostné podmienky pre úpravu kalórií nie sú splnené.</p>
+            <><p><strong>Zatiaľ nemeníme ciele.</strong> Odporúčanie sa prepočíta po každom ďalšom zázname; momentálne ešte chýbajú spoľahlivé dáta.</p>
               <ul>{result.missingData.map((item) => <li key={item}>{item}</li>)}</ul></>
           )}
-          {result?.status === "hold" && <p><strong>Bez zmeny.</strong> Pokračuj ďalší blok a zbieraj konzistentné dáta.</p>}
+          {result?.status === "hold" && <><p><strong>Bez zmeny.</strong> Aktuálne trendy podporujú ponechanie cieľov. Pokračuj v zapisovaní; odporúčanie sa priebežne prepočíta.</p>
+            <ul>
+              {result.reasonCodes.map((code) => <li key={code}>{reasonLabels[code] ?? code}</li>)}
+              {result.missingData.map((item) => <li key={item}>{item}</li>)}
+            </ul></>}
           {(result?.status === "accepted" || result?.status === "rejected") && <p><strong>{result.status === "accepted" ? "Odporúčanie prijaté" : "Odporúčanie odmietnuté"}.</strong></p>}
           {result?.status === "pending" && (
             <>

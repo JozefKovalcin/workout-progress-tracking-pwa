@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { CALIBRATION_PROFILE } from "../domain/defaults";
 import type { StoredRecommendation } from "./trackerData";
 
 const firestore = vi.hoisted(() => {
@@ -59,12 +60,17 @@ import {
   decideRecommendation,
   saveDailyEntry,
   saveTrainingDay,
+  saveProfile,
   seedIfNeeded,
   saveTopSet,
   subscribeTracker
 } from "./trackerData";
 
 const recommendation = {
+  schemaVersion: 2,
+  engineVersion: "2.0.0",
+  configVersion: "lean-bulk-2026-08",
+  generatedAtMs: 1,
   id: "2026-07-02",
   windowStart: "2026-06-19",
   windowEnd: "2026-07-02",
@@ -75,15 +81,19 @@ const recommendation = {
   confidence: "high",
   reasonCodes: [],
   missingData: [],
+  dataQuality: { level: "high", score: 100, messages: ["Dostatok dát."] },
+  isProvisional: false,
   metrics: {
-    validWeightsWeek1: 7,
-    validWeightsWeek2: 7,
+    weightEntries: 14,
     calorieDays: 14,
-    waistDays: 14,
+    waistEntries: 14,
+    observationSpanDays: 14,
+    averageCalories: 2800,
+    averageWeightKg: 81.4,
     calorieMeanAbsoluteErrorPct: 0,
     weeklyWeightChangePct: 0,
     weeklyWeightChangeKg: 0,
-    waistChangeCm: 0,
+    weeklyWaistChangeCm: 0,
     performancePercent: 0,
     repeatedExerciseDecline: false,
     averageSleep: 8,
@@ -151,6 +161,7 @@ describe("cloud recommendation decisions", () => {
 describe("cloud writes", () => {
   beforeEach(() => {
     firestore.setDoc.mockClear();
+    firestore.batch.set.mockClear();
   });
 
   it("omits undefined optional fields before sending data to Firestore", async () => {
@@ -227,6 +238,30 @@ describe("cloud writes", () => {
         categoryNames: ["Hrudník", "Triceps"]
       })
     );
+  });
+
+  it("writes a profile and explicitly selected initial target in one batch", async () => {
+    firestore.commit.mockResolvedValueOnce(undefined);
+    await saveProfile(
+      "user-1",
+      CALIBRATION_PROFILE,
+      {
+        id: "initial-2026-06-20",
+        effectiveDate: "2026-06-20",
+        training: { calories: 2900, proteinGrams: 147, carbsGrams: 431.75, fatGrams: 65 },
+        rest: { calories: 2700, proteinGrams: 147, carbsGrams: 381.75, fatGrams: 65 },
+        reason: "Počiatočný odhad",
+        createdAtMs: 1,
+        source: "initial"
+      }
+    );
+
+    const writtenRefs = firestore.batch.set.mock.calls.map(([ref]) => String(ref));
+    expect(writtenRefs).toEqual(expect.arrayContaining([
+      "users/user-1/profile/main",
+      "users/user-1/targetHistory/initial-2026-06-20"
+    ]));
+    expect(firestore.batch.set.mock.calls[0][1]).not.toHaveProperty("evaluationDays");
   });
 });
 

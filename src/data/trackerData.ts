@@ -13,6 +13,13 @@ import {
 } from "firebase/firestore";
 import { calculateMacros } from "../domain/macros";
 import { isLocalDate } from "../domain/date";
+import {
+  RECOMMENDATION_CONFIG,
+  RECOMMENDATION_CONFIG_VERSION,
+  RECOMMENDATION_ENGINE_VERSION
+} from "../domain/recommendationConfig";
+import { evaluateDataQuality } from "../domain/recommendations";
+import type { AdaptiveTdeeEstimate } from "../domain/adaptiveTdee";
 import { CALIBRATION_PROFILE, DEFAULT_EXERCISES, DEFAULT_TRAINING_DAYS } from "../domain/defaults";
 import type {
   DailyEntry,
@@ -23,7 +30,7 @@ import type {
   TrackerProfile,
   TrainingDayPlan
 } from "../domain/types";
-import { validateTopSet } from "../domain/validation";
+import { validateTopSet, validateTrackerProfile } from "../domain/validation";
 import type {
   RecommendationMetrics,
   RecommendationResult
@@ -37,10 +44,15 @@ import {
 import { syncStore } from "./syncStore";
 
 export interface StoredRecommendation extends RecommendationResult {
+  schemaVersion: 2;
+  engineVersion: string;
+  configVersion: string;
+  generatedAtMs: number;
   id: string;
   windowStart: LocalDate;
   windowEnd: LocalDate;
   metrics: RecommendationMetrics;
+  adaptiveTdee?: AdaptiveTdeeEstimate;
   decidedAtMs?: number;
 }
 
@@ -61,6 +73,11 @@ export interface TrackerDataSource {
   saveTopSet(uid: string, value: TopSet): Promise<void>;
   saveExercise(uid: string, value: Exercise): Promise<void>;
   saveTrainingDay(uid: string, value: TrainingDayPlan): Promise<void>;
+  saveProfile(
+    uid: string,
+    value: TrackerProfile,
+    initialTarget?: TargetPeriod
+  ): Promise<void>;
   decideRecommendation(
     uid: string,
     value: StoredRecommendation,
@@ -88,16 +105,52 @@ const stampMs = (value: DocumentData, key: string) =>
   finite(value[key]) ? value[key] : value.updatedAt?.toMillis?.() ?? value.createdAt?.toMillis?.() ?? Date.now();
 
 function mapProfile(value: DocumentData): TrackerProfile | null {
+  const legacyEvaluationIsValid =
+    value.evaluationDays === undefined || value.evaluationDays === 14;
+  const nutrition = value.nutrition as DocumentData | undefined;
+  const optionalNutritionNumbers = [
+    nutrition?.ageYears,
+    nutrition?.heightCm,
+    nutrition?.bodyFatPercent,
+    nutrition?.measuredRmrKcal,
+    nutrition?.setupCompletedAtMs
+  ];
+  const nutritionIsValid =
+    nutrition === undefined ||
+    (nutrition.phase === "lean_bulk" &&
+      ["intermediate", "advanced"].includes(nutrition.experience) &&
+      finite(nutrition.activityFactor) &&
+      finite(nutrition.proteinGPerKg) &&
+      finite(nutrition.fatGPerKg) &&
+      finite(nutrition.trainingDayPremiumKcal) &&
+      optionalNutritionNumbers.every((field) => field === undefined || finite(field)) &&
+      (nutrition.sexForEquation === undefined || ["male", "female"].includes(nutrition.sexForEquation)) &&
+      (nutrition.creatineChangeDate === undefined || isLocalDate(nutrition.creatineChangeDate)) &&
+      (nutrition.largeCarbChangeDate === undefined || isLocalDate(nutrition.largeCarbChangeDate)));
   return isLocalDate(value.startDate) &&
     finite(value.startingWeightKg) &&
     finite(value.trainingCalories) &&
     finite(value.restCalories) &&
     finite(value.proteinGrams) &&
     finite(value.fatGrams) &&
-    value.evaluationDays === 14 &&
+    legacyEvaluationIsValid &&
     finite(value.targetGainMinPct) &&
-    finite(value.targetGainMaxPct)
-    ? value as TrackerProfile
+    finite(value.targetGainMaxPct) &&
+    nutritionIsValid
+    ? (() => {
+        const profile = Object.fromEntries(
+          Object.entries(value).filter(
+            ([key]) => key !== "evaluationDays" && key !== "updatedAt"
+          )
+        );
+        const candidate = {
+          ...profile,
+          schemaVersion: 2,
+          targetGainMinPct: RECOMMENDATION_CONFIG.targetGainMinPctPerWeek,
+          targetGainMaxPct: RECOMMENDATION_CONFIG.targetGainMaxPctPerWeek
+        } as TrackerProfile;
+        return validateTrackerProfile(candidate).length === 0 ? candidate : null;
+      })()
     : null;
 }
 
@@ -170,34 +223,125 @@ function mapTarget(value: DocumentData, id: string): TargetPeriod | null {
     const item = row as DocumentData;
     return item && finite(item.calories) && finite(item.proteinGrams) && finite(item.carbsGrams) && finite(item.fatGrams);
   };
-  return isLocalDate(value.effectiveDate) && macro(value.training) && macro(value.rest) && text(value.reason)
+  const metadataIsValid =
+    (value.engineVersion === undefined || text(value.engineVersion)) &&
+    (value.configVersion === undefined || text(value.configVersion)) &&
+    (value.adaptiveTdeeKcal === undefined || finite(value.adaptiveTdeeKcal)) &&
+    (value.averageCalories === undefined || finite(value.averageCalories)) &&
+    (value.source === undefined || ["initial", "manual", "recommendation"].includes(value.source));
+  return isLocalDate(value.effectiveDate) && macro(value.training) && macro(value.rest) && text(value.reason) && metadataIsValid
     ? { ...value, id, createdAtMs: stampMs(value, "createdAtMs") } as TargetPeriod
     : null;
 }
 
 function mapRecommendation(value: DocumentData, id: string): StoredRecommendation | null {
   const metrics = value.metrics as DocumentData | undefined;
+  if (!metrics || !isLocalDate(value.windowStart) || !isLocalDate(value.windowEnd)) {
+    return null;
+  }
+  const weightEntries = finite(metrics.weightEntries)
+    ? metrics.weightEntries
+    : finite(metrics.validWeightsWeek1) && finite(metrics.validWeightsWeek2)
+      ? metrics.validWeightsWeek1 + metrics.validWeightsWeek2
+      : Number.NaN;
+  const waistEntries = finite(metrics.waistEntries)
+    ? metrics.waistEntries
+    : metrics.waistDays;
+  const weeklyWaistChangeCm = finite(metrics.weeklyWaistChangeCm)
+    ? metrics.weeklyWaistChangeCm
+    : metrics.waistChangeCm;
+  const observationSpanDays = finite(metrics.observationSpanDays)
+    ? metrics.observationSpanDays
+    : Math.max(
+        1,
+        Math.round(
+          (new Date(`${value.windowEnd}T12:00:00`).getTime() -
+            new Date(`${value.windowStart}T12:00:00`).getTime()) /
+            86_400_000
+        ) + 1
+      );
+  const normalizedMetrics: RecommendationMetrics = {
+    weightEntries,
+    calorieDays: metrics.calorieDays,
+    waistEntries,
+    observationSpanDays,
+    averageCalories: finite(metrics.averageCalories) ? metrics.averageCalories : 0,
+    averageWeightKg: finite(metrics.averageWeightKg) ? metrics.averageWeightKg : 0,
+    calorieMeanAbsoluteErrorPct: metrics.calorieMeanAbsoluteErrorPct,
+    weeklyWeightChangePct: metrics.weeklyWeightChangePct,
+    weeklyWeightChangeKg: metrics.weeklyWeightChangeKg,
+    weeklyWaistChangeCm,
+    performancePercent: metrics.performancePercent,
+    repeatedExerciseDecline: metrics.repeatedExerciseDecline,
+    averageSleep: metrics.averageSleep,
+    averageReadiness: metrics.averageReadiness,
+    averageTrainingQuality: metrics.averageTrainingQuality
+  };
   const metricNumbers = [
-    "validWeightsWeek1", "validWeightsWeek2", "calorieDays", "waistDays",
-    "calorieMeanAbsoluteErrorPct", "weeklyWeightChangePct", "weeklyWeightChangeKg",
-    "waistChangeCm"
+    normalizedMetrics.weightEntries,
+    normalizedMetrics.calorieDays,
+    normalizedMetrics.waistEntries,
+    normalizedMetrics.observationSpanDays,
+    normalizedMetrics.averageCalories,
+    normalizedMetrics.averageWeightKg,
+    normalizedMetrics.calorieMeanAbsoluteErrorPct,
+    normalizedMetrics.weeklyWeightChangePct,
+    normalizedMetrics.weeklyWeightChangeKg,
+    normalizedMetrics.weeklyWaistChangeCm
   ];
   const optionalMetrics = ["performancePercent", "averageSleep", "averageReadiness", "averageTrainingQuality"];
-  return isLocalDate(value.windowStart) &&
-    isLocalDate(value.windowEnd) &&
+  const adaptiveTdee = value.adaptiveTdee as DocumentData | undefined;
+  const adaptiveTdeeIsValid =
+    adaptiveTdee === undefined ||
+    (finite(adaptiveTdee.kcal) &&
+      finite(adaptiveTdee.lowKcal) &&
+      finite(adaptiveTdee.highKcal) &&
+      finite(adaptiveTdee.observedKcal) &&
+      ["medium", "high"].includes(adaptiveTdee.confidence) &&
+      adaptiveTdee.method === "energy_balance_rolling");
+  if (!(
     ["pending", "accepted", "rejected", "insufficient", "hold"].includes(value.status) &&
-    text(value.action) &&
+    ["increase_training", "increase_all", "decrease_all", "none"].includes(value.action) &&
     finite(value.calorieDeltaTraining) &&
     finite(value.calorieDeltaRest) &&
     ["low", "medium", "high"].includes(value.confidence) &&
-    Array.isArray(value.reasonCodes) &&
-    Array.isArray(value.missingData) &&
-    metrics &&
-    metricNumbers.every((key) => finite(metrics[key])) &&
+    Array.isArray(value.reasonCodes) && value.reasonCodes.every(text) &&
+    Array.isArray(value.missingData) && value.missingData.every(text) &&
+    metricNumbers.every(finite) &&
     optionalMetrics.every((key) => metrics[key] === null || finite(metrics[key])) &&
-    typeof metrics.repeatedExerciseDecline === "boolean"
-    ? { ...value, id } as StoredRecommendation
-    : null;
+    typeof metrics.repeatedExerciseDecline === "boolean" &&
+    adaptiveTdeeIsValid
+  )) return null;
+
+  const dataQuality = value.dataQuality as DocumentData | undefined;
+  const normalizedQuality =
+    dataQuality &&
+    ["low", "medium", "high"].includes(dataQuality.level) &&
+    finite(dataQuality.score) &&
+    Array.isArray(dataQuality.messages) &&
+    dataQuality.messages.every(text)
+      ? dataQuality
+      : evaluateDataQuality(normalizedMetrics);
+  return {
+    ...value,
+    id,
+    schemaVersion: 2,
+    engineVersion: text(value.engineVersion)
+      ? value.engineVersion
+      : "1.x-legacy",
+    configVersion: text(value.configVersion)
+      ? value.configVersion
+      : "legacy",
+    generatedAtMs: finite(value.generatedAtMs)
+      ? value.generatedAtMs
+      : stampMs(value, "createdAtMs"),
+    metrics: normalizedMetrics,
+    dataQuality: normalizedQuality,
+    isProvisional:
+      typeof value.isProvisional === "boolean"
+        ? value.isProvisional
+        : normalizedQuality.level !== "high"
+  } as StoredRecommendation;
 }
 
 function path(uid: string, name: string) {
@@ -238,7 +382,17 @@ export async function seedIfNeeded(uid: string) {
       CALIBRATION_PROFILE.fatGrams
     ),
     reason: "Počiatočná kalibrácia",
-    createdAtMs: Date.now()
+    createdAtMs: Date.now(),
+    engineVersion: RECOMMENDATION_ENGINE_VERSION,
+    configVersion: RECOMMENDATION_CONFIG_VERSION,
+    averageCalories: Math.round(
+      (CALIBRATION_PROFILE.trainingCalories *
+        DEFAULT_TRAINING_DAYS.filter((day) => day.enabled).length +
+        CALIBRATION_PROFILE.restCalories *
+        DEFAULT_TRAINING_DAYS.filter((day) => !day.enabled).length) /
+        7
+    ),
+    source: "initial"
   } satisfies TargetPeriod;
   const [targetSnap, exercisesSnap, trainingDaysSnap] = await Promise.all([
     getDoc(doc(targetHistoryRef, target.id)),
@@ -316,6 +470,28 @@ export const saveExercise = (uid: string, value: Exercise) =>
   queued(setDoc(doc(path(uid, "exercises"), value.id), firestoreData({ ...value, updatedAt: serverTimestamp() })));
 export const saveTrainingDay = (uid: string, value: TrainingDayPlan) =>
   queued(setDoc(doc(path(uid, "trainingDays"), String(value.weekday)), firestoreData({ ...value, updatedAt: serverTimestamp() })));
+export const saveProfile = (
+  uid: string,
+  value: TrackerProfile,
+  initialTarget?: TargetPeriod
+) => {
+  const batch = writeBatch(db);
+  batch.set(
+    doc(db, "users", uid, "profile", "main"),
+    firestoreData({ ...value, updatedAt: serverTimestamp() })
+  );
+  if (initialTarget) {
+    batch.set(
+      doc(path(uid, "targetHistory"), initialTarget.id),
+      firestoreData({
+        ...initialTarget,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      })
+    );
+  }
+  return queued(batch.commit());
+};
 
 const inFlightRecommendationDecisions = new Set<string>();
 
@@ -359,6 +535,7 @@ export const cloudTrackerData: TrackerDataSource = {
   saveTopSet,
   saveExercise,
   saveTrainingDay,
+  saveProfile,
   decideRecommendation,
   exportAll
 };

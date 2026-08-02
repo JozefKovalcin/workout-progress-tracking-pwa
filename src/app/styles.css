@@ -242,22 +242,10 @@ small { color: var(--muted); }
 .status-pill.status-warning { background: var(--warning-bg); color: var(--warning); }
 .status-pill.trend-neutral,
 .status-pill.status-neutral { background: var(--neutral-bg); color: var(--muted); }
-.completeness-card { display: grid; gap: 12px; }
-.completeness-card .section-title { margin-bottom: 0; }
-.completeness-meter {
-  height: 10px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  overflow: hidden;
-}
-.completeness-meter span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-}
-.missing-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.missing-grid > div {
+.recommendation-data-card { display: grid; gap: 12px; }
+.recommendation-data-card .section-title { margin-bottom: 0; }
+.data-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.data-summary-grid > div {
   display: grid;
   gap: 4px;
   min-height: 68px;
@@ -266,10 +254,8 @@ small { color: var(--muted); }
   border-radius: 12px;
   background: var(--surface-2);
 }
-.missing-grid strong { font-size: .84rem; }
-.missing-grid span { color: var(--muted); font-size: .76rem; line-height: 1.35; }
-.missing-grid .complete { border-color: color-mix(in srgb, #4e8b5f 45%, var(--line)); }
-.missing-grid .complete span { color: #4e8b5f; font-weight: 800; }
+.data-summary-grid strong { font-size: .84rem; }
+.data-summary-grid span { color: var(--muted); font-size: .76rem; line-height: 1.35; }
 .panel-toggle { width: 100%; display: flex; justify-content: space-between; align-items: center; border: 0; padding: 0; background: transparent; color: var(--text); text-align: left; }
 .panel-toggle span:first-child { display: grid; gap: 4px; }
 .panel-toggle strong { font-size: 1.2rem; }
@@ -293,6 +279,17 @@ small { color: var(--muted); }
 }
 .evaluation-metrics span { color: var(--muted); font-size: .72rem; font-weight: 750; }
 .evaluation-metrics strong { overflow-wrap: anywhere; font-size: .84rem; }
+.recommendation-audit { display: grid; gap: 8px; margin: 12px 0; }
+.recommendation-audit .status-pill { width: fit-content; }
+.recommendation-audit p, .recommendation-audit small { margin: 0; color: var(--muted); }
+.setup-callout { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.setup-callout h2 { margin: 4px 0; }
+.setup-callout p { margin: 0; color: var(--muted); }
+.nutrition-profile-form { display: grid; gap: 16px; margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--line); }
+.profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.profile-grid > label { display: grid; gap: 7px; color: var(--muted); font-size: .82rem; font-weight: 650; }
+.estimate-preview { display: grid; gap: 5px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
+.estimate-preview span { color: var(--muted); font-size: .84rem; }
 .recommendation-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .recommendation-grid div { display: grid; gap: 5px; padding: 12px; border-radius: 14px; background: var(--surface-2); }
 .button-row { display: flex; gap: 10px; }
@@ -516,6 +513,8 @@ small { color: var(--muted); }
 .loading { align-content: center; gap: 12px; color: var(--muted); }
 
 @media (max-width: 700px) {
+  .profile-grid { grid-template-columns: 1fr; }
+  .setup-callout { align-items: stretch; flex-direction: column; }
   .hero-card { align-items: flex-start; flex-direction: column; }
   .day-toggle { max-width: none; width: 100%; }
   .training-date-panel { grid-template-columns: 1fr; }
@@ -524,7 +523,7 @@ small { color: var(--muted); }
   .progress-grid { grid-template-columns: 1fr; }
   .progress-controls { align-items: stretch; flex-direction: column; }
   .progress-controls label { width: 100%; }
-  .missing-grid, .settings-summary { grid-template-columns: 1fr; }
+  .data-summary-grid, .settings-summary { grid-template-columns: 1fr; }
   .evaluation-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .previous-row { align-items: flex-start; flex-direction: column; }
   .settings-row { grid-template-columns: 1fr 1fr; }
