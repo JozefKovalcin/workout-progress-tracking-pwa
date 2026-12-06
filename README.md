@@ -1,6 +1,7 @@
 # Lean Bulk Tracker PWA
 
 [![CI](https://github.com/JozefKovalcin/workout-progress-tracking-pwa/actions/workflows/ci.yml/badge.svg)](https://github.com/JozefKovalcin/workout-progress-tracking-pwa/actions/workflows/ci.yml)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 
 Lean Bulk Tracker is a compact personal PWA for tracking lean-bulk progress, top sets, bodyweight trends, and conservative calorie recommendations based on the values recorded so far. It runs without a paid backend or API key in local demo mode.
 
@@ -87,3 +88,7 @@ This is a personal tracking tool, not a medical, nutrition, or production health
 Do not commit real Firebase project credentials beyond public web-app config intended for client use. Keep private service account keys, production `.env` files, Firebase debug logs, database exports, and personal training data out of Git. If a real secret is ever committed, rotate it with the relevant provider because deleting it from the current tree does not remove it from Git history.
 
 For reporting security concerns, see [SECURITY.md](SECURITY.md).
+
+## License
+
+Released under the [MIT License](LICENSE).
