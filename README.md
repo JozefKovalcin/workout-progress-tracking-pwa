@@ -1,9 +1,9 @@
-# Lean Bulk Tracker PWA
+# PrepPulse PWA
 
 [![CI](https://github.com/JozefKovalcin/workout-progress-tracking-pwa/actions/workflows/ci.yml/badge.svg)](https://github.com/JozefKovalcin/workout-progress-tracking-pwa/actions/workflows/ci.yml)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 
-Lean Bulk Tracker is a compact personal PWA for tracking lean-bulk progress, top sets, bodyweight trends, and conservative calorie recommendations based on the values recorded so far. It runs without a paid backend or API key in local demo mode.
+PrepPulse is a compact personal PWA for tracking lean-bulk progress, top sets, bodyweight trends, and conservative calorie recommendations based on the values recorded so far. It runs without a paid backend or API key in local demo mode.
 
 ## Project Overview
 
